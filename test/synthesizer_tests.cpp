@@ -2,7 +2,10 @@
 
 #include "../include/synthesizer.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <vector>
 
 using namespace std::chrono_literals;
 
@@ -219,4 +222,92 @@ TEST(SynthesizerTests, RenderingThreadAlwaysStops) {
         synth.endAudioRenderingThread();
     }
     synth.destroy();
+}
+
+// Plays a tone, moving into the cabin or out of it at `moveAt`
+std::vector<int16_t> renderTone(double frequency, bool startInCabin, bool endInCabin, double seconds, double moveAt) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+
+    Synthesizer::Parameters params;
+    params.audioSampleRate = params.inputSampleRate = Rate;
+    params.audioBufferSize = 4 * Block;
+    params.initialAudioParameters.airNoise = 0.0f;
+    params.initialAudioParameters.inputSampleNoise = 0.0f;
+    params.initialAudioParameters.levelerMinGain = params.initialAudioParameters.levelerMaxGain = 1.0f;
+    params.initialAudioParameters.dF_F_mix = 0.0f;
+
+    Synthesizer synth;
+    synth.initialize(params);
+    const int16_t unfiltered = INT16_MAX;
+    synth.initializeImpulseResponse(&unfiltered, 1, 1.0f, 0);
+
+    std::vector<int16_t> output(4 * Block);
+    synth.readAudioOutput(4 * Block, output.data());
+    output.clear();
+    for (int i = 0; i < seconds * Rate;) {
+        Synthesizer::AudioParameters audio = synth.getAudioParameters();
+        audio.cabin = (i < moveAt * Rate ? startInCabin : endInCabin) ? 1.0f : 0.0f;
+        synth.setAudioParameters(audio);
+        for (int j = 0; j < Block; ++j, ++i) {
+            const double sample = 3000 * std::sin(2 * 3.14159265 * frequency * i / Rate);
+            synth.writeInput(&sample);
+        }
+
+        synth.endInputBlock();
+        synth.renderAudio();
+        const size_t size = output.size();
+        output.resize(size + Block);
+        output.resize(size + synth.readAudioOutput(Block, output.data() + size));
+    }
+
+    synth.destroy();
+    return output;
+}
+
+// Level in the cabin relative to outside, in dB, averaged between two frequencies
+double cabinGain(double from, double to) {
+    double power[2] = { 0, 0 };
+    for (int i = 0; i < 12; ++i) {
+        for (bool cabin : { false, true }) {
+            const std::vector<int16_t> tone = renderTone(from + (to - from) * i / 11, cabin, cabin, 0.5, 0);
+            for (size_t k = tone.size() / 2; k < tone.size(); ++k) power[cabin] += double(tone[k]) * tone[k];
+        }
+    }
+
+    return 10 * std::log10(power[1] / power[0]);
+}
+
+// Expected: the average of 411 copies of one small hatchback, relative to 50-200 Hz, from Fig. 2
+// of Hills et al. 2008, https://doi.org/10.1016/j.jsv.2008.09.029. Even those copies differ by
+// about 5 dB.
+TEST(SynthesizerTests, CabinDullsTheSoundLikeARealCar) {
+    EXPECT_NEAR(cabinGain(50, 200), 0, 3);
+    EXPECT_NEAR(cabinGain(250, 500), -7.5, 4);
+    EXPECT_NEAR(cabinGain(600, 1600), -19.5, 5);
+}
+
+TEST(SynthesizerTests, MovingIntoTheCabinAndOutDoesNotClick) {
+    const auto roughest = [](const std::vector<int16_t> &audio, size_t from) {
+        int most = 0;
+        for (size_t i = from; i + 1 < audio.size(); ++i) {
+            most = std::max(most, std::abs(audio[i + 1] - 2 * audio[i] + audio[i - 1]));
+        }
+        return most;
+    };
+
+    // Moves at several points of the wave, as a jump may not show at all of them
+    for (double frequency : { 197.0, 211.0, 230.0, 247.0 }) {
+        const std::vector<int16_t> outside = renderTone(frequency, false, false, 1, 0);
+        const std::vector<int16_t> cabin = renderTone(frequency, true, true, 1, 0);
+        const int usual = std::max(roughest(outside, 22050), roughest(cabin, 22050));
+        for (bool inwards : { true, false }) {
+            const std::vector<int16_t> moving = renderTone(frequency, !inwards, inwards, 1, 0.6);
+            EXPECT_LE(roughest(moving, 22050), usual + 10);
+
+            // Right after the 50 ms fade, it sounds as if it had always been there
+            const std::vector<int16_t> &settled = inwards ? cabin : outside;
+            for (size_t i = 28700; i < moving.size(); ++i) ASSERT_NEAR(moving[i], settled[i], 2);
+        }
+    }
 }

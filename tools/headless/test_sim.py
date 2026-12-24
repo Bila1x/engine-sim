@@ -3,6 +3,7 @@ import contextlib
 import fcntl
 import io
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -86,6 +87,22 @@ class Record(Case):
             status, output = cli('record', MUSTANG, *arguments)
             self.assertEqual(status, 1)
             self.assertIn(message, output)
+
+    def test_listener(self):
+        # In a folder of its own, so that the recordings are too
+        shutil.copy(LS, self.folder)
+        scenario = self.write('blip.scn', 'start\nthrottle 0.3\nwait 1.5\n')
+        recordings = Path('workspace/recordings', self.folder.name)
+        self.addCleanup(shutil.rmtree, recordings, ignore_errors=True)
+        muffled = {}
+        for listener in ('outside', 'cabin'):
+            status, output = cli('record', self.folder / LS.name, scenario, '--listener', listener)
+            self.assertEqual(status, 0, output)
+        for name in (LS.stem, f'{LS.stem}_cabin'):
+            rate, audio = wavfile.read(recordings / name / 'blip.wav')
+            power, f = np.abs(np.fft.rfft(audio)) ** 2, np.fft.rfftfreq(len(audio), 1 / rate)
+            muffled[name] = 10 * np.log10(power[(f > 50) & (f < 160)].sum() / power[(f > 600) & (f < 1500)].sum())
+        self.assertGreater(muffled[f'{LS.stem}_cabin'], muffled[LS.stem] + 6)
 
 
 class Check(Case):

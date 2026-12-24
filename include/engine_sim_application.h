@@ -170,6 +170,7 @@ class EngineSimApplication {
         SimulationObject::ViewParameters m_viewParameters;
 
         bool m_paused;
+        bool m_inCabin; // Listening position; kept when another car is loaded
 
     protected:
         void startRecording();

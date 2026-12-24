@@ -73,6 +73,7 @@ EngineSimApplication::EngineSimApplication() {
     m_geometryIndexBuffer = nullptr;
 
     m_paused = false;
+    m_inCabin = false;
     m_recording = false;
     m_screenResolutionIndex = 0;
     for (int i = 0; i < ScreenResolutionHistoryLength; ++i) {
@@ -578,6 +579,7 @@ void EngineSimApplication::loadEngine(
     audioParams.inputSampleNoise = static_cast<float>(engine->getInitialJitter());
     audioParams.airNoise = static_cast<float>(engine->getInitialNoise());
     audioParams.dF_F_mix = static_cast<float>(engine->getInitialHighFrequencyGain());
+    audioParams.cabin = m_inCabin ? 1.0f : 0.0f;
     m_simulator->synthesizer().setAudioParameters(audioParams);
 
     for (int i = 0; i < engine->getExhaustSystemCount(); ++i) {
@@ -1003,6 +1005,18 @@ void EngineSimApplication::processEngineInput() {
             setViewLayer(getViewParameters().Layer0 - 1);
 
         m_infoCluster->setLogMessage("[,] - Set render layer to " + std::to_string(getViewParameters().Layer0));
+    }
+
+    if (processKeyDown(ysKey::Code::P)) {
+        m_inCabin = !m_inCabin;
+
+        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
+        audioParams.cabin = m_inCabin ? 1.0f : 0.0f;
+        m_simulator->synthesizer().setAudioParameters(audioParams);
+
+        m_infoCluster->setLogMessage(m_inCabin
+            ? "[P] - Listening from the cabin"
+            : "[P] - Listening from outside");
     }
 
     if (processKeyDown(ysKey::Code::D)) {

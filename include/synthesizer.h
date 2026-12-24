@@ -25,6 +25,7 @@ class Synthesizer {
             float inputSampleNoiseFrequencyCutoff = 10000.0f;
             float airNoise = 1.0f;
             float airNoiseFrequencyCutoff = 2000.0f;
+            float cabin = 0.0f; // 0 = heard from outside, 1 = from the driver's seat
             float levelerTarget = 30000.0f;
             float levelerMaxGain = 1.9f;
             float levelerMinGain = 0.00001f;
@@ -95,6 +96,8 @@ class Synthesizer {
     //protected:
         ButterworthLowPassFilter<float> m_antialiasing;
         LevelingFilter m_levelingFilter;
+        ConvolutionFilter m_cabinFilter;
+        float m_cabinMix; // Follows AudioParameters::cabin without clicking
         InputChannel *m_inputChannels;
         AudioParameters m_audioParameters;
         int m_inputChannelCount;

@@ -1,5 +1,6 @@
 #include "../include/synthesizer.h"
 
+#include "../include/cabin.h"
 #include "../include/utilities.h"
 #include "../include/delta.h"
 
@@ -23,6 +24,8 @@ Synthesizer::Synthesizer() {
     m_audioSampleRate = 0.0;
 
     m_lastInputSampleOffset = 0.0;
+
+    m_cabinMix = 0.0f;
 
     m_run = true;
     m_thread = nullptr;
@@ -79,6 +82,11 @@ void Synthesizer::initialize(const Parameters &p) {
     m_levelingFilter.p_minLevel = m_audioParameters.levelerMinGain;
     m_antialiasing.setCutoffFrequency(m_audioSampleRate * 0.45f, m_audioSampleRate);
 
+    const std::vector<float> cabin = cabinResponse(m_audioSampleRate);
+    m_cabinFilter.initialize(static_cast<int>(cabin.size()));
+    std::copy(cabin.begin(), cabin.end(), m_cabinFilter.getImpulseResponse());
+    m_cabinMix = m_audioParameters.cabin;
+
     for (int i = 0; i < m_audioBufferSize; ++i) {
         m_audioBuffer.write(0);
     }
@@ -131,6 +139,7 @@ void Synthesizer::endAudioRenderingThread() {
 
 void Synthesizer::destroy() {
     m_audioBuffer.destroy();
+    m_cabinFilter.destroy();
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         delete[] m_inputChannels[i].transferBuffer;
@@ -322,6 +331,15 @@ int16_t Synthesizer::renderAudio(int inputSample) {
             + (1 - convAmount) * v_in;
 
         signal += v;
+    }
+
+    const float cabinStep = 20.0f / m_audioSampleRate; // Moves in or out in 50 ms
+    m_cabinMix += std::clamp(m_audioParameters.cabin - m_cabinMix, -cabinStep, cabinStep);
+    if (m_cabinMix > 0) {
+        signal += m_cabinMix * (m_cabinFilter.f(signal) - signal);
+    }
+    else {
+        m_cabinFilter.skip(signal);
     }
 
     signal = m_antialiasing.fast_f(signal);

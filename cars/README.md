@@ -63,3 +63,5 @@ reload it. To start the app with it, import it from `assets/main.mr` instead of 
    simulator has no driveline loss, so multiply the vehicle's mass by about 1.17. If the car
    has its own `scenarios/`, record those too, by path:
    `./sim record cars/<model>/<engine>.mr cars/<model>/scenarios/<name>.scn`.
+   `--listener cabin` records from the driver's seat instead, to a folder of its own. It works
+   for any car without preparation.

@@ -55,6 +55,7 @@ set_property(TARGET gtest_main PROPERTY FOLDER "gtest")
 add_library(engine-sim STATIC
     # Source files
     src/audio_buffer.cpp
+    src/cabin.cpp
     src/camshaft.cpp
     src/car_list.cpp
     src/crankshaft.cpp
@@ -100,6 +101,7 @@ add_library(engine-sim STATIC
     # Include files
     include/audio_buffer.h
     include/application_settings.h
+    include/cabin.h
     include/camshaft.h
     include/captured_keys.h
     include/car_list.h

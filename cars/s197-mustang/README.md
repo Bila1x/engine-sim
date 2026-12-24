@@ -28,5 +28,7 @@ order (the firing frequency) dominates at low revs; orders 1.5 and 4.5 rise to m
 4000 rpm because the Y-pipe legs differ in length. That imbalance is what makes a V6 raspy.
 
 **Open:** nobody has compared it with the real car by ear yet, and no freely licensed
-recording of one turned up. To make it raspier, widen the difference between the two
+recording of one turned up, from outside or from the cabin. About the cabin,
+[Consumer Guide](https://consumerguide.com/used/2005-14-ford-mustang/) says that the V6
+"growls and booms unpleasantly as revs rise". To make it raspier, widen the difference between the two
 `exhaust_system` lengths; to make it brighter, raise the `leak` share in `v6_exhaust.py`.
