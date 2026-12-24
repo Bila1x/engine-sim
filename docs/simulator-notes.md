@@ -66,7 +66,7 @@ engine sounds right.
 ## `.mr` scripts
 
 - A `//` comment swallows a comma after it. Write `value, // comment`.
-- The runner calls the script's `public node main`. Some bundled engines (`audi/`, `bmw/`,
+- The runner and the app's car list call the script's `public node main`. Some bundled engines (`audi/`, `bmw/`,
   `chevrolet/`, `kohler/`) define only the engine and need one added.
 - `P0010: Unexpected token` often points at the line after the mistake.
 - Relative `filename`s resolve from the script's folder; `import` also searches `es/`.

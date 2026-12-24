@@ -12,7 +12,8 @@ cars/s197-mustang/
   scenarios/        optional: `.scn` files that suit only this car
 ```
 
-To open a car in the desktop app, import it from `assets/main.mr`:
+To open a car in the desktop app, press `L` and pick it. After editing its script, press Enter to
+reload it. To start the app with it, import it from `assets/main.mr` instead of the engine there:
 `import "../cars/s197-mustang/v6.mr"`.
 
 ## Adding a car

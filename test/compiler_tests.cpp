@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "../include/car_list.h"
 #include "../scripting/include/compiler.h"
 
 #include <cstdio>
@@ -41,4 +42,17 @@ TEST(CompilerTests, OutputDoesNotLeakIntoTheNextScript) {
 
     const auto second = run("import \"engine_sim.mr\"\n");
     EXPECT_EQ(second.vehicle, nullptr);
+}
+
+// What the app does when a car is picked in its list
+TEST(CompilerTests, MainScriptRunsTheCar) {
+    const auto mustang = run(CarList::mainScript(ENGINE_SIM_TEST_ROOT "/cars/s197-mustang/v6.mr"));
+    ASSERT_NE(mustang.engine, nullptr);
+    EXPECT_EQ(mustang.engine->getName(), "Ford 4.0L SOHC V6 (2007 Mustang)");
+    EXPECT_NE(mustang.vehicle, nullptr);
+    EXPECT_NE(mustang.transmission, nullptr);
+
+    const auto bundled = run(CarList::mainScript(ENGINE_SIM_TEST_ROOT "/assets/engines/atg-video-2/07_gm_ls.mr"));
+    ASSERT_NE(bundled.engine, nullptr);
+    EXPECT_NE(bundled.engine->getName(), mustang.engine->getName());
 }
