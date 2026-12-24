@@ -4,26 +4,30 @@ wait 3
 record
 wait 1
 gear 1
-throttle 0.25 0.6
-until rpm above 25% 2
-clutch 1 1.6
-throttle 0.42 1.5
-until rpm above 50% 12
+launch 20%
+throttle 0.3 1.5
+until rpm above 60% 15
+
 clutch 0 0.12
 throttle 0 0.12
 wait 0.3
 gear 2
 clutch 1 0.35
-throttle 0.42 0.4
-until rpm above 50% 12
+wait 0.4 # the clutch pulls the revs down to the new gear
+throttle 0.3 0.4
+until rpm above 60% 15
+
 clutch 0 0.12
 throttle 0 0.12
 wait 0.3
 gear 3
 clutch 1 0.35
-throttle 0.25 0.5
+wait 0.4
+throttle 0.2 0.4
+hold 45% 1 # steady, whatever the car's power
 wait 5
+release
 throttle 0.8 0.5
-until rpm above 70% 12
+until rpm above 70% 20
 throttle 0 0.4
 wait 5

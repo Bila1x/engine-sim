@@ -19,11 +19,13 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <signal.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -36,6 +38,45 @@ constexpr double FrameTime = 1.0 / 200;
 [[noreturn]] void fail(const std::string &message) {
     throw std::runtime_error(message);
 }
+
+std::string readText(const std::string &path) {
+    std::ifstream file(path);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+// The core assumes that an engine is complete and fails obscurely while building one that isn't.
+std::string incomplete(const std::string &enginePath) {
+    const std::string source = readText(enginePath);
+    std::string missing;
+    for (const char *part : {"add_crankshaft", "add_cylinder_bank", "set_cylinder_head", "add_ignition_module"}) {
+        if (source.find(part) == std::string::npos) missing += std::string(" `") + part + "`";
+    }
+
+    return enginePath + ": the simulator failed while building this engine; " + (missing.empty()
+        ? "check that each crankshaft, cylinder bank, cylinder head and ignition module is added to it"
+        : "the script never calls" + missing);
+}
+
+// Usually that failure is a crash. While this exists, a crash prints the message above.
+class CrashMessage {
+public:
+    explicit CrashMessage(const std::string &enginePath) {
+        s_message = "error: " + incomplete(enginePath) + "\n";
+        for (int crash : {SIGSEGV, SIGABRT, SIGFPE}) signal(crash, report);
+    }
+
+    ~CrashMessage() {
+        for (int crash : {SIGSEGV, SIGABRT, SIGFPE}) signal(crash, SIG_DFL);
+    }
+
+private:
+    static void report(int) {
+        [[maybe_unused]] const auto written = write(STDERR_FILENO, s_message.data(), s_message.size());
+        _exit(1);
+    }
+
+    static inline std::string s_message;
+};
 
 uint32_t le(const std::vector<uint8_t> &d, size_t at, int bytes) {
     uint32_t v = 0;
@@ -116,7 +157,10 @@ public:
     // file works without editing assets/main.mr.
     // Without `audio`, the (slow) impulse response is replaced by a single sample.
     Session(const std::string &enginePath, bool audio) {
-        if (!fs::exists(enginePath)) fail("no such engine: " + enginePath);
+        if (!fs::is_regular_file(enginePath)) {
+            fail("no such engine: " + enginePath
+                + " (paths are relative to the repository root and must be inside it)");
+        }
         const std::string engineFile = fs::absolute(enginePath).string();
         const ScratchDirectory scratch;
         const std::string wrapper = "wrapper.mr";
@@ -129,12 +173,15 @@ public:
         compiler.initialize();
         const bool compiled = compiler.compile(wrapper);
         es_script::Compiler::Output output;
-        if (compiled) output = compiler.execute();
+        if (compiled) {
+            try { output = compiler.execute(); }
+            catch (const std::exception &) { fail(incomplete(enginePath)); }
+        }
+
         compiler.destroy();
         if (!compiled) {
             std::cerr << std::ifstream("error_log.log").rdbuf();
-            const std::string source{std::istreambuf_iterator<char>(std::ifstream(engineFile).rdbuf()), {}};
-            if (source.find("public node main") == std::string::npos) {
+            if (readText(engineFile).find("public node main") == std::string::npos) {
                 fail(enginePath + " has no `public node main` that sets an engine, vehicle and transmission");
             }
             fail("engine script did not compile");
@@ -158,8 +205,8 @@ public:
         parameters.dF_F_mix = float(m_engine->getInitialHighFrequencyGain());
         synth.setAudioParameters(parameters);
 
-        // The app's leveler recovers within ~10 ms, so it pumps between exhaust pulses
-        // and clips. Bypass it; master() sets the levels instead.
+        // The app's leveler forgets a peak with a 23 ms time constant, so it pumps between
+        // exhaust pulses and clips. Bypass it; master() sets the levels instead.
         synth.m_levelingFilter.p_minLevel = synth.m_levelingFilter.p_maxLevel = 1.0f;
 
         for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
@@ -180,7 +227,9 @@ public:
     void frame() {
         m_simulator->startFrame(FrameTime);
         const int steps = m_simulator->getFrameIterationCount();
-        while (m_simulator->simulateStep()) { /* void */ }
+        while (m_simulator->simulateStep()) {
+            if (m_launchRpm > 0) m_transmission->setClutchPressure(launchPressure());
+        }
         m_simulator->endFrame();
         m_time += steps * m_simulator->getTimestep();
 
@@ -205,9 +254,23 @@ public:
         }
     }
 
+    // A centrifugal clutch: it bites harder the further the revs are above the launch
+    // speed, so they settle where it passes on exactly the engine's torque, whatever the
+    // car. Light engines need this at every step; once per frame, it oscillates.
+    double launchPressure() const {
+        const double band = 0.1 * units::toRpm(m_engine->getRedline());
+        return std::clamp((m_engine->getRpm() - m_launchRpm) / band, 0.0, 1.0);
+    }
+
+    void clearAudio() {
+        m_audio.clear();
+        m_clippedFrames = 0;
+    }
+
     int clippedFrames() const { return m_clippedFrames; }
 
     std::vector<float> m_audio;
+    double m_launchRpm = 0; // 0 = not launching
 
 private:
     Engine *m_engine = nullptr;
@@ -305,19 +368,21 @@ public:
 
     // Drops everything recorded so far, so that the WAV and CSV both start here.
     void record() {
-        m_session.m_audio.clear();
+        m_session.clearAudio();
         m_recordStart = m_session.time();
         if (!m_csvPath.empty()) {
-            m_csv = std::ofstream(m_csvPath);
+            // Closing first matters: rows still buffered would land in the new file
+            if (m_csv.is_open()) m_csv.close();
+            m_csv.open(m_csvPath);
             if (!m_csv) fail("can't write " + m_csvPath);
-            m_csv << "time_s,rpm,throttle,map_kpa,speed_mph,gear,clutch,dyno_lbft,dyno_hp,peak_audio\n";
+            m_csv << "time_s,rpm,throttle,map_kpa,speed_mph,gear,clutch,dyno_lbft,dyno_hp,peak_audio,should_run\n";
         }
     }
 
     void advance() {
         const double before = m_session.time();
         m_session.engine()->setSpeedControl(std::max(m_throttle.step(m_lastDt), idleAir()));
-        m_session.transmission()->setClutchPressure(m_clutch.step(m_lastDt));
+        if (m_session.m_launchRpm <= 0) m_session.transmission()->setClutchPressure(m_clutch.step(m_lastDt));
         Dynamometer &dyno = m_session.simulator()->m_dyno;
         dyno.m_rotationSpeed = units::rpm(m_dynoRpm.step(m_lastDt));
 
@@ -328,8 +393,17 @@ public:
         m_rpmRate += (rpm() - m_lastRpm - m_rpmRate * m_lastDt) * std::min(1.0, m_lastDt / 0.05) / m_lastDt;
         m_lastRpm = rpm();
 
-        if (std::isnan(rpm())) fail("simulation became unstable");
-        if (rpm() > m_firedRpm) m_running = true;
+        if (!(rpm() < 1e5)) fail("simulation became unstable"); // Also catches NaN
+        if (m_session.m_launchRpm > 0) {
+            // Fully engaged for this long, it has stopped slipping: lock it
+            m_clutch.to(m_session.transmission()->getClutchPressure(), 0);
+            m_launchedFor = (m_clutch.value == 1) ? m_launchedFor + m_lastDt : 0;
+            if (m_launchedFor > 0.3) m_session.m_launchRpm = 0;
+        }
+
+        if (rpm() > m_firedRpm && m_session.engine()->getIgnitionModule()->m_enabled) {
+            m_running = m_shouldRun = true;
+        }
         else if (m_running && rpm() < 100) {
             m_running = false;
             std::cerr << "warning: engine stalled at " << m_session.time() - m_recordStart << " s\n";
@@ -342,7 +416,7 @@ public:
             m_csv << m_session.time() - m_recordStart << ',' << rpm() << ',' << m_throttle.value << ','
                 << m_session.engine()->getManifoldPressure() / 1000 << ',' << mph() << ','
                 << m_session.transmission()->getGear() + 1 << ',' << m_clutch.value << ','
-                << torque() << ',' << power() << ',' << peak << '\n';
+                << torque() << ',' << power() << ',' << peak << ',' << m_shouldRun << '\n';
         }
     }
 
@@ -358,7 +432,10 @@ public:
     }
     double power() const { return m_session.simulator()->getDynoPower() / units::hp; }
 
-    void ignition(bool on) { m_session.engine()->getIgnitionModule()->m_enabled = on; }
+    void ignition(bool on) {
+        m_session.engine()->getIgnitionModule()->m_enabled = on;
+        if (!on) m_running = m_shouldRun = false;
+    }
     void starter(bool on) { m_session.simulator()->m_starterMotor.m_enabled = on; }
     void hold(double target, double seconds) {
         Dynamometer &dyno = m_session.simulator()->m_dyno;
@@ -374,26 +451,28 @@ public:
         ignition(true);
         starter(true);
         const double giveUp = m_session.time() + 30; // Big engines crank slowly
-        while (rpm() < m_firedRpm) {
+        // Crank until it has kept going for a full cycle: a single-cylinder engine's
+        // first bang alone doesn't carry it through the next compression
+        for (double fired = m_session.time(); m_session.time() < fired + 120 / m_firedRpm;) {
             if (m_session.time() > giveUp) fail("engine did not start");
             advance();
+            if (rpm() < m_firedRpm) fired = m_session.time();
         }
         starter(false);
     }
 
     void run(const std::string &path) {
-        std::ifstream file(path);
-        if (!file) fail("can't open scenario " + path);
+        if (!fs::is_regular_file(path)) fail("no such scenario: " + path);
 
+        std::istringstream file(readText(path)); // All at once: it may be edited meanwhile
         std::string line;
         for (int n = 1; std::getline(file, line); ++n) {
-            line = line.substr(0, line.find('#'));
-            std::istringstream in(line);
+            std::istringstream in(line.substr(0, line.find('#')));
             std::string command;
             if (!(in >> command)) continue;
-            if (!execute(command, in)) {
-                fail(path + ":" + std::to_string(n) + ": bad command: " + line);
-            }
+            m_where = path + ":" + std::to_string(n) + ": ";
+            try { execute(command, in); }
+            catch (const std::exception &e) { fail(m_where + e.what()); }
         }
     }
 
@@ -407,74 +486,113 @@ private:
         return m_running ? 0.12 * std::clamp((m_idleRpm - predicted) / 250, 0.0, 1.0) : 0;
     }
 
-    // Reads a number, or for engine speeds a percentage of redline ("95%").
-    bool read(std::istringstream &in, double &value, bool isRpm) const {
+    // Reads a number from 0 to `most`. An engine speed can be a percentage of redline
+    // ("95%"). Without a `fallback`, the number is required.
+    double number(std::istringstream &in, double fallback = -1, double most = 1e6, bool isRpm = false) const {
         std::string word;
-        if (!(in >> word)) return false;
+        if (!(in >> word)) {
+            if (fallback < 0) fail("a value is missing");
+            return fallback;
+        }
+
         size_t used = 0;
+        double value = -1;
         try { value = std::stod(word, &used); }
-        catch (const std::exception &) { return false; }
-        if (isRpm && word.substr(used) == "%") value *= m_redline / 100;
-        else if (used != word.size()) return false;
-        return true;
+        catch (const std::exception &) { /* void */ }
+        if (isRpm && word.substr(used) == "%") {
+            value *= m_redline / 100;
+            ++used;
+        }
+
+        if (used != word.size()) fail("expected a number, not `" + word + "`");
+        if (!(value >= 0 && value <= most)) {
+            fail(word + " is outside 0 to " + std::to_string(int(most)));
+        }
+
+        return value;
     }
 
-    bool execute(const std::string &command, std::istringstream &in) {
-        std::string word;
-        double value = 0, seconds = 0;
+    double engineSpeed(std::istringstream &in) const { return number(in, -1, 1e6, true); }
 
-        if (command == "start") start();
-        else if (command == "release") release();
-        else if (command == "record") record();
+    std::string oneOf(std::istringstream &in, const std::string &a, const std::string &b) const {
+        std::string word;
+        in >> word;
+        if (word != a && word != b) fail("expected `" + a + "` or `" + b + "`, not `" + word + "`");
+        return word;
+    }
+
+    void execute(const std::string &command, std::istringstream &in) {
+        // Every command reads all its values, then checks that nothing follows them
+        const auto end = [&] {
+            std::string extra;
+            if (in >> extra) fail("unexpected `" + extra + "`");
+        };
+
+        if (command == "start") { end(); start(); }
+        else if (command == "release") { end(); release(); }
+        else if (command == "record") { end(); record(); }
         else if (command == "ignition" || command == "starter") {
-            if (!(in >> word) || (word != "on" && word != "off")) return false;
-            command == "ignition" ? ignition(word == "on") : starter(word == "on");
+            const bool on = oneOf(in, "on", "off") == "on";
+            end();
+            command == "ignition" ? ignition(on) : starter(on);
+        }
+        else if (command == "wait") {
+            const double seconds = number(in);
+            end();
+            wait(seconds);
+        }
+        else if (command == "throttle" || command == "clutch") {
+            const double value = number(in, -1, 1), seconds = number(in, 0);
+            end();
+            if (command == "clutch") m_session.m_launchRpm = 0;
+            (command == "clutch" ? m_clutch : m_throttle).to(value, seconds);
+        }
+        else if (command == "launch") {
+            const double target = engineSpeed(in);
+            end();
+            if (target <= m_idleRpm) fail("the launch speed must be above idle");
+            m_session.m_launchRpm = target;
+            m_launchedFor = 0;
+        }
+        else if (command == "gear") {
+            const double gear = number(in);
+            end();
+            m_session.transmission()->changeGear(int(gear) - 1);
+            if (m_session.transmission()->getGear() + 1 != gear) fail("the transmission doesn't have this gear");
+        }
+        else if (command == "hold") {
+            const double target = engineSpeed(in), seconds = number(in, 0);
+            end();
+            hold(target, seconds);
         }
         else if (command == "until") {
-            std::string direction;
-            double timeout = 30;
-            if (!(in >> word >> direction) || !read(in, value, word == "rpm")) return false;
-            in >> timeout;
-            if ((word != "rpm" && word != "mph") || (direction != "above" && direction != "below")) {
-                return false;
-            }
-
-            const double giveUp = m_session.time() + timeout;
-            const auto reached = [&] {
-                const double now = (word == "rpm") ? rpm() : mph();
-                return (direction == "above") ? now > value : now < value;
-            };
-            if (reached()) {
-                std::cerr << "warning: already true, so it did nothing: until " << word << " "
-                    << direction << " " << value << " (at " << m_session.time() - m_recordStart
-                    << " s; after a shift, `wait 0.6` first)\n";
-            }
-            while (!reached()) {
-                if (m_session.time() > giveUp) {
-                    std::cerr << "warning: timed out: until " << word << " " << direction
-                        << " " << value << " (now " << (word == "rpm" ? rpm() : mph()) << ")\n";
-                    break;
-                }
-                advance();
-            }
+            const bool isRpm = oneOf(in, "rpm", "mph") == "rpm";
+            const bool above = oneOf(in, "above", "below") == "above";
+            const double value = isRpm ? engineSpeed(in) : number(in);
+            const double timeout = number(in, 30);
+            end();
+            until(isRpm, above, value, timeout);
         }
-        else {
-            if (!read(in, value, command == "hold")) return false;
-            in >> seconds;
-            if (command == "wait") wait(value);
-            else if (command == "throttle") m_throttle.to(value, seconds);
-            else if (command == "clutch") m_clutch.to(value, seconds);
-            else if (command == "gear") {
-                m_session.transmission()->changeGear(int(value) - 1);
-                if (m_session.transmission()->getGear() != int(value) - 1) {
-                    fail("no gear " + std::to_string(int(value)));
-                }
-            }
-            else if (command == "hold") hold(value, seconds);
-            else return false;
+        else fail("unknown command `" + command + "`");
+    }
+
+    void until(bool isRpm, bool above, double value, double timeout) {
+        const auto now = [&] { return isRpm ? rpm() : mph(); };
+        const auto reached = [&] { return above ? now() > value : now() < value; };
+        if (reached()) {
+            std::cerr << "warning: " << m_where << "already true at " << m_session.time() - m_recordStart
+                << " s, so it did nothing (after a shift, let the clutch pull the revs down first)\n";
         }
 
-        return true;
+        const double giveUp = m_session.time() + timeout;
+        while (!reached()) {
+            if (m_session.time() > giveUp) {
+                std::cerr << "warning: " << m_where << "timed out at " << now() << (isRpm ? " rpm" : " mph")
+                    << " before reaching " << value << '\n';
+                break;
+            }
+            advance();
+        }
     }
 
     Session &m_session;
@@ -485,8 +603,11 @@ private:
     std::ofstream m_csv;
     double m_lastDt = FrameTime;
     double m_lastRpm = 0, m_rpmRate = 0;
+    double m_launchedFor = 0;
     bool m_running = false;
+    bool m_shouldRun = false; // Fired and not switched off, so silence is a fault
     long m_frames = 0;
+    std::string m_where; // File and line of the current command
 };
 
 void dynoSweep(Runner &runner, double from, double to, double step) {
@@ -572,8 +693,10 @@ int main(int argc, char **argv) {
 
         if (engine.empty()) fail(Usage);
 
+        std::optional<CrashMessage> crashMessage(engine);
         Session session(engine, !wav.empty());
         printInfo(session);
+        crashMessage.reset();
         if (scenario.empty() && dyno[2] <= 0) return 0;
 
         Runner runner(session, csv, idle);
