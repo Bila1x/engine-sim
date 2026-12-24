@@ -20,13 +20,11 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <signal.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -44,40 +42,6 @@ std::string readText(const std::string &path) {
     std::ifstream file(path);
     return {std::istreambuf_iterator<char>(file), {}};
 }
-
-// The core assumes that an engine is complete and fails obscurely while building one that isn't.
-std::string incomplete(const std::string &enginePath) {
-    const std::string source = readText(enginePath);
-    std::string missing;
-    for (const char *part : {"add_crankshaft", "add_cylinder_bank", "set_cylinder_head", "add_ignition_module"}) {
-        if (source.find(part) == std::string::npos) missing += std::string(" `") + part + "`";
-    }
-
-    return enginePath + ": the simulator failed while building this engine; " + (missing.empty()
-        ? "check that each crankshaft, cylinder bank, cylinder head and ignition module is added to it"
-        : "the script never calls" + missing);
-}
-
-// Usually that failure is a crash. While this exists, a crash prints the message above.
-class CrashMessage {
-public:
-    explicit CrashMessage(const std::string &enginePath) {
-        s_message = "error: " + incomplete(enginePath) + "\n";
-        for (int crash : {SIGSEGV, SIGABRT, SIGFPE}) signal(crash, report);
-    }
-
-    ~CrashMessage() {
-        for (int crash : {SIGSEGV, SIGABRT, SIGFPE}) signal(crash, SIG_DFL);
-    }
-
-private:
-    static void report(int) {
-        [[maybe_unused]] const auto written = write(STDERR_FILENO, s_message.data(), s_message.size());
-        _exit(1);
-    }
-
-    static inline std::string s_message;
-};
 
 uint32_t le(const std::vector<uint8_t> &d, size_t at, int bytes) {
     uint32_t v = 0;
@@ -173,10 +137,7 @@ public:
         std::ostringstream log;
         const bool compiled = compiler.compile(wrapper.path(), log);
         es_script::Compiler::Output output;
-        if (compiled) {
-            try { output = compiler.execute(); }
-            catch (const std::exception &) { fail(incomplete(enginePath)); }
-        }
+        if (compiled) output = compiler.execute(log);
 
         compiler.destroy();
         if (!compiled) {
@@ -185,6 +146,10 @@ public:
                 fail(enginePath + " has no `public node main` that sets an engine, vehicle and transmission");
             }
             fail("engine script did not compile");
+        }
+        if (std::string problem = log.str(); !problem.empty()) {
+            problem.pop_back(); // The line break
+            fail(enginePath + ": " + problem);
         }
 
         m_engine = output.engine;
@@ -697,10 +662,8 @@ int main(int argc, char **argv) {
 
         if (engine.empty()) fail(Usage);
 
-        std::optional<CrashMessage> crashMessage(engine);
         Session session(engine, !wav.empty(), cabin);
         printInfo(session);
-        crashMessage.reset();
         if (scenario.empty() && dyno[2] <= 0) return 0;
 
         Runner runner(session, csv, idle);

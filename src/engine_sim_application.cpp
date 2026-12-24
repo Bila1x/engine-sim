@@ -799,9 +799,10 @@ bool EngineSimApplication::loadScript(const std::string &carScript) {
         compiler.initialize(searchPaths);
         const bool compiled = compiler.compile(script.toString(), outputLog);
         if (compiled) {
-            const es_script::Compiler::Output output = compiler.execute();
-            // A car doesn't set a theme, so keep the one from main.mr
-            if (carScript.empty()) configure(output.applicationSettings);
+            const es_script::Compiler::Output output = compiler.execute(outputLog);
+            // A car doesn't set a theme, so keep the one from main.mr. A script without an
+            // engine changes nothing.
+            if (carScript.empty() && output.engine != nullptr) configure(output.applicationSettings);
 
             engine = output.engine;
             vehicle = output.vehicle;
@@ -810,9 +811,11 @@ bool EngineSimApplication::loadScript(const std::string &carScript) {
 
         compiler.destroy();
 
-        problem = (carScript.empty() ? script.toString() : carScript) + (compiled
-            ? " doesn't set an engine"
-            : " doesn't compile:\n" + outputLog.str());
+        const std::string log = outputLog.str();
+        problem = carScript.empty() ? script.toString() : carScript;
+        if (!compiled) problem += " doesn't compile:\n" + log;
+        else if (!log.empty()) problem += " doesn't run:\n" + log;
+        else problem += " doesn't set an engine";
 
         // Don't try any other scripts or we'd nuke the error log
         break;

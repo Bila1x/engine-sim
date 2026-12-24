@@ -66,7 +66,7 @@ def complaints(result):
         name = signal.Signals(-result.returncode).name
         lines.append(f'the runner was killed by {name}; ' + (
             'the machine may be out of memory' if name == 'SIGKILL' else
-            'check that the engine script has a crankshaft, cylinder heads and an ignition module'))
+            'the simulator has a bug, or the engine script a mistake that it does not check for'))
     elif result.returncode and not lines:
         lines.append(f'the runner failed with status {result.returncode} and no message')
     return lines

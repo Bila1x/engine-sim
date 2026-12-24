@@ -59,14 +59,17 @@ bool es_script::Compiler::compile(const piranha::IrPath &path, std::ostream &log
     return successful;
 }
 
-es_script::Compiler::Output es_script::Compiler::execute() {
+es_script::Compiler::Output es_script::Compiler::execute(std::ostream &logs) {
     // Whatever the previous script set may have been deleted since
     *output() = Output();
 
     const bool result = m_program.execute();
 
     if (!result) {
-        // Todo: Runtime error
+        logs << m_program.getRuntimeError() << "\n";
+
+        // Whatever ran before the error is only part of what the script sets
+        *output() = Output();
     }
 
     return *output();
