@@ -1,3 +1,7 @@
+> **This fork runs headless on Linux** and collects models of real cars in [`cars/`](cars/README.md).
+> With Podman installed, `./sim record cars/s197-mustang/v6.mr` builds everything and records a
+> 2007 Mustang V6 to `workspace/recordings/`. `./sim --help` lists the other commands. The original README follows.
+
 # Engine Simulator
 ![Alt text](docs/public/screenshots/screenshot_v01.png?raw=true)
 ---

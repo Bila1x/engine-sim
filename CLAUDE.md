@@ -1,0 +1,34 @@
+# engine-sim, headless fork
+
+Models real cars and records how they sound, without the upstream Windows GUI.
+`./sim` is the entry point for everything: it fetches submodules, builds its container
+and recompiles when sources change. See `./sim --help` and `./sim COMMAND --help`.
+Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a full
+`record` ~45 s.
+
+- `cars/<model>/`: one folder per car model, holding engine scripts, their exhaust
+  responses, and a README with specs, sources and what is estimated.
+- `tools/headless/`: the runner (`main.cpp`), the CLI (`sim.py`) and scenarios.
+- Everything else is upstream: the simulation core (`src/`, `include/`, `scripting/`,
+  `es/`), the Windows app and its bundled engines (`assets/engines/`).
+
+## Read first
+
+- Adding a car, or changing an engine's power, idle or exhaust: `cars/README.md`
+- Audio that measures wrong, a `.mr` compile error, or any C++ change:
+  `docs/simulator-notes.md`
+- Writing a scenario: `tools/headless/scenarios/README.md`
+
+## Rules
+
+- You can't hear the result. Judge it by the measurements `./sim record` prints and by
+  opening its `spectrograms.png`, then ask the user to listen. Report "measured", and
+  leave "sounds right" to them.
+- Work is done when `./sim test` shows no new failures and `./sim record` reports no
+  problems for every car touched.
+- Keep core changes valid for MSVC too. The Windows app can't be built here, so tell the
+  user when a core change is untested there.
+- Submodules are third-party and stay unmodified; work around them in
+  `tools/headless/CMakeLists.txt`.
+- `gh` targets the upstream repository by default. Pass `-R Bila1x/engine-sim`.
+- Recordings go in `workspace/` (ignored by git); they can be re-rendered exactly.
