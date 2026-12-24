@@ -1,6 +1,8 @@
 > **This fork runs headless on Linux** and collects models of real cars in [`cars/`](cars/README.md).
 > With Podman installed, `./sim record cars/s197-mustang/v6.mr` builds everything and records a
-> 2007 Mustang V6 to `workspace/recordings/`. `./sim --help` lists the other commands. The original README follows.
+> 2007 Mustang V6 to `workspace/recordings/`. `./sim --help` lists the other commands.
+>
+> The desktop app runs on Linux too: see [Building on Linux](#building-on-linux). The original README follows.
 
 # Engine Simulator
 ![Alt text](docs/public/screenshots/screenshot_v01.png?raw=true)
@@ -59,7 +61,39 @@ The RPM hold feature will hold the engine at a specific RPM and also measure the
 I wrote this to demo in a [YouTube video](https://youtu.be/RKT-sKtR970), not as a real product. If you would like it to become a usable product please reach out to me or join my Discord (link can be found in the description of the aforementioned YouTube video). I use this codebase for my own purposes and so it might change frequently and without warning.
 
 ## How do I build it? (Ignore this section if you're not a developer!)
-**Note: this project currently only builds on Windows!**
+### Building on Linux
+Install a compiler, CMake, Flex, Bison, Boost, OpenGL, SDL2 and SDL2_image. On Fedora:
+
+```
+sudo dnf install git gcc-c++ cmake flex bison boost-devel mesa-libGL-devel SDL2-devel SDL2_image-devel
+```
+
+On Debian or Ubuntu:
+
+```
+sudo apt install git g++ cmake flex bison libboost-filesystem-dev libgl-dev libsdl2-dev libsdl2-image-dev
+```
+
+Then clone, build and run:
+
+```
+git clone https://github.com/Bila1x/engine-sim
+cd engine-sim
+git submodule update --init dependencies/submodules/{delta-studio,piranha,simple-2d-constraint-solver,csv-io}
+cmake -B build/app -DDISCORD_ENABLED=OFF
+cmake --build build/app --target engine-sim-app -j$(nproc)
+./build/app/engine-sim-app
+```
+
+- The app opens `assets/main.mr`, or `~/.local/share/engine-sim/assets/main.mr` if that exists. To drive
+  the Mustang, replace the `engines/` import there with `import "../cars/s197-mustang/v6.mr"` (or its full path, in your own copy).
+- Script errors are printed and saved to `~/.local/state/engine-sim/error_log.log`. Fix the script and press Enter to reload it.
+- Hold some throttle (`W`) while starting: the app has no idle control, so engines tend to stall without it.
+- If the sound breaks up, look at `RT/DT`: near 100 or above, the computer can't simulate in real time. Laptop
+  power-saving modes are a common cause.
+- The build uses the source folder's assets, so keep it, or set `ENGINE_SIM_DATA_ROOT` when running the app.
+
+### Building on Windows
 
 ### Step 1 - Clone the repository
 ```git clone --recurse-submodules https://github.com/ange-yaghi/engine-sim```

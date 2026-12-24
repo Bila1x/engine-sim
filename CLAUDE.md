@@ -1,7 +1,7 @@
 # engine-sim, headless fork
 
-Models real cars and records how they sound, without the upstream Windows GUI.
-`./sim` is the entry point for everything: it fetches submodules, builds its container
+Models real cars and records how they sound, without the upstream GUI.
+`./sim` is the entry point for everything but the desktop app: it fetches submodules, builds its container
 and recompiles when sources change. See `./sim --help` and `./sim COMMAND --help`.
 Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a full
 `record` ~45 s.
@@ -11,12 +11,13 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
 - `tools/headless/`: the runner (`main.cpp`), the CLI (`sim.py`), its tests and the stock
   scenarios.
 - Everything else is upstream: the simulation core (`src/`, `include/`, `scripting/`,
-  `es/`), the Windows app and its bundled engines (`assets/engines/`).
+  `es/`), the desktop app and its bundled engines (`assets/engines/`). The app runs on
+  Linux through a port to SDL2 and OpenGL; "Building on Linux" in `README.md` has the steps.
 
 ## Read first
 
 - Adding a car, or changing an engine's power, idle or exhaust: `cars/README.md`
-- Audio that measures wrong, a `.mr` compile error, or any C++ change:
+- Audio that measures wrong, a `.mr` compile error, the desktop app, or any C++ change:
   `docs/simulator-notes.md`
 - Writing a scenario: `tools/headless/scenarios/README.md`
 
@@ -30,7 +31,8 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
   own `scenarios/` folder, if it has one.
 - Keep core changes valid for MSVC too. The Windows app can't be built here, so tell the
   user when a core change is untested there.
-- Submodules are third-party and stay unmodified; work around them in
-  `tools/headless/CMakeLists.txt`.
+- `delta-studio`, `piranha` and `simple-2d-constraint-solver` point at forks under `Bila1x`,
+  on the branch `engine-sim-linux`: the Linux port by bobsayshilol, plus fixes. Change them
+  there, push, then commit the new submodule revision here. Other submodules stay unmodified.
 - `gh` targets the upstream repository by default. Pass `-R Bila1x/engine-sim`.
 - Recordings go in `workspace/` (ignored by git); they can be re-rendered exactly.

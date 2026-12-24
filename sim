@@ -5,7 +5,7 @@ set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 cd "$root"
 
-# delta-studio (800 MB) and direct-to-video are only needed by the Windows app
+# delta-studio (800 MB) and direct-to-video are only needed by the desktop app
 for module in csv-io piranha simple-2d-constraint-solver; do
     path=dependencies/submodules/$module
     [ -e "$path/CMakeLists.txt" ] || git submodule update --init "$path"
