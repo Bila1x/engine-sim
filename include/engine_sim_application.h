@@ -20,6 +20,9 @@
 #include "load_simulation_cluster.h"
 #include "mixer_cluster.h"
 #include "info_cluster.h"
+#include "captured_keys.h"
+#include "car_list.h"
+#include "car_list_view.h"
 #include "application_settings.h"
 #include "transmission.h"
 
@@ -88,8 +91,15 @@ class EngineSimApplication {
         InfoCluster *getInfoCluster() { return m_infoCluster; }
         ApplicationSettings* getAppSettings() { return &m_applicationSettings; }
 
+        // Use these for every key of the car and the app: they leave out those meant for the car list
+        bool isKeyDown(ysKey::Code key);
+        bool processKeyDown(ysKey::Code key);
+
     protected:
-        bool loadScript();
+        // An empty path stands for main.mr
+        bool loadScript(const std::string &carScript);
+        bool reloadScript(const std::string &carScript);
+        void processCarListInput();
         void processEngineInput();
         void renderScene();
 
@@ -128,6 +138,10 @@ class EngineSimApplication {
 
         std::string m_assetPath;
 
+        CarList m_carList;
+        std::string m_carScript; // Last picked in the list, or empty
+        CapturedKeys m_capturedKeys;
+
         ysRenderTarget *m_mainRenderTarget;
         ysGPUBuffer *m_geometryVertexBuffer;
         ysGPUBuffer *m_geometryIndexBuffer;
@@ -152,6 +166,7 @@ class EngineSimApplication {
         LoadSimulationCluster *m_loadSimulationCluster;
         MixerCluster *m_mixerCluster;
         InfoCluster *m_infoCluster;
+        CarListView *m_carListView;
         SimulationObject::ViewParameters m_viewParameters;
 
         bool m_paused;

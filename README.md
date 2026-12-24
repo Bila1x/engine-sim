@@ -46,6 +46,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | N + Scroll | Simulation frequency |
 | M | Increase view layer |
 | , | Decrease view layer |
+| L | Choose a car (Up/Down to move, Enter to load, Escape to close) |
 | Enter | Reload engine script |
 | Escape | Exit the program |
 | Q, W, E, R | Change throttle position |
@@ -85,10 +86,12 @@ cmake --build build/app --target engine-sim-app -j$(nproc)
 ./build/app/engine-sim-app
 ```
 
-- The app opens `assets/main.mr`, or `~/.local/share/engine-sim/assets/main.mr` if that exists. To drive
-  the Mustang, replace the `engines/` import there with `import "../cars/s197-mustang/v6.mr"` (or its full path, in your own copy).
+- The app opens `assets/main.mr`, or `~/.local/share/engine-sim/assets/main.mr` if that exists.
+- To drive another car, such as the Mustang, press `L` and pick it. The list has every script in `cars/` and `assets/engines/`
+  with a `public node main`. Enter then reloads that car, and the theme stays the one set in `main.mr`.
 - Script errors are printed and saved to `~/.local/state/engine-sim/error_log.log`. They close the app if it
   is just starting; while it runs, it keeps the current engine, so fix the script and press Enter to reload it.
+  If a car picked in the list has an error, the list stays open: press Enter there to try again.
 - Hold some throttle (`W`) while starting: the app has no idle control, so engines tend to stall without it.
 - If the sound breaks up, look at `RT/DT`: near 100 or above, the computer can't simulate in real time. Laptop
   power-saving modes are a common cause.

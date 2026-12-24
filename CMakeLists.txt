@@ -56,6 +56,7 @@ add_library(engine-sim STATIC
     # Source files
     src/audio_buffer.cpp
     src/camshaft.cpp
+    src/car_list.cpp
     src/crankshaft.cpp
     src/combustion_chamber.cpp
     src/connecting_rod.cpp
@@ -100,6 +101,8 @@ add_library(engine-sim STATIC
     include/audio_buffer.h
     include/application_settings.h
     include/camshaft.h
+    include/captured_keys.h
+    include/car_list.h
     include/crankshaft.h
     include/combustion_chamber.h
     include/connecting_rod.h
@@ -240,6 +243,7 @@ add_executable(engine-sim-app WIN32
     src/load_simulation_cluster.cpp
     src/mixer_cluster.cpp
     src/info_cluster.cpp
+    src/car_list_view.cpp
 
     # Include files
     include/delta.h
@@ -275,6 +279,7 @@ add_executable(engine-sim-app WIN32
     include/load_simulation_cluster.h
     include/mixer_cluster.h
     include/info_cluster.h
+    include/car_list_view.h
 )
 
 if (DTV)
@@ -335,6 +340,7 @@ enable_testing()
 
 add_executable(engine-sim-test
     # Source files
+    test/car_list_tests.cpp
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp

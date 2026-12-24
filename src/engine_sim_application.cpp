@@ -31,6 +31,8 @@
 
 std::string EngineSimApplication::s_buildVersion = ENGINE_SIM_PROJECT_VERSION "a" "-" ENGINE_SIM_SYSTEM_NAME;
 
+static const char *ScriptErrorMessage = "SCRIPT ERROR, SEE error_log.log";
+
 struct LoggingErrorHandler : ysErrorHandler {
     void OnError(ysError error, unsigned int line, ysObject *object, const char *file) override {
         printf("Error @ %s:%i - %i\n", file, line, static_cast<int>(error));
@@ -105,6 +107,7 @@ EngineSimApplication::EngineSimApplication() {
     m_loadSimulationCluster = nullptr;
     m_mixerCluster = nullptr;
     m_infoCluster = nullptr;
+    m_carListView = nullptr;
     m_iceEngine = nullptr;
     m_mainRenderTarget = nullptr;
 
@@ -220,7 +223,7 @@ void EngineSimApplication::initialize() {
     m_textRenderer.SetRenderer(m_engine.GetUiRenderer());
     m_textRenderer.SetFont(m_engine.GetConsole()->GetFont());
 
-    if (!loadScript()) {
+    if (!loadScript("")) {
         exit(EXIT_FAILURE);
     }
 
@@ -261,29 +264,29 @@ void EngineSimApplication::process(float frame_dt) {
     frame_dt = static_cast<float>(clamp(frame_dt, 1 / 200.0f, 1 / 30.0f));
 
     double speed = 1.0 / 1.0;
-    if (m_engine.IsKeyDown(ysKey::Code::N1)) {
+    if (isKeyDown(ysKey::Code::N1)) {
         speed = 1 / 10.0;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::N2)) {
+    else if (isKeyDown(ysKey::Code::N2)) {
         speed = 1 / 100.0;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::N3)) {
+    else if (isKeyDown(ysKey::Code::N3)) {
         speed = 1 / 200.0;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::N4)) {
+    else if (isKeyDown(ysKey::Code::N4)) {
         speed = 1 / 500.0;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::N5)) {
+    else if (isKeyDown(ysKey::Code::N5)) {
         speed = 1 / 1000.0;
     }
 
-    if (m_engine.IsKeyDown(ysKey::Code::F1)) {
+    if (isKeyDown(ysKey::Code::F1)) {
         m_displayAngle += frame_dt * 1.0f;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::F2)) {
+    else if (isKeyDown(ysKey::Code::F2)) {
         m_displayAngle -= frame_dt * 1.0f;
     }
-    else if (m_engine.ProcessKeyDown(ysKey::Code::F3)) {
+    else if (processKeyDown(ysKey::Code::F3)) {
         m_displayAngle = 0.0f;
     }
 
@@ -428,29 +431,36 @@ float EngineSimApplication::unitsToPixels(float units) const {
 
 void EngineSimApplication::run() {
     while (true) {
+        // The previous frame showed that it is loading. The list only closes after the next key
+        // presses are read, so that it also gets those made while the app was busy.
+        const bool loading = m_carList.isLoading();
+        const bool loaded = loading && reloadScript(m_carList.getCars()[m_carList.getSelection()].script);
+
         m_engine.StartFrame();
 
         if (!m_engine.IsOpen()) break;
-        if (m_engine.ProcessKeyDown(ysKey::Code::Escape)) {
+
+        processCarListInput();
+        if (loading) m_carList.finishLoading(loaded ? "" : ScriptErrorMessage);
+
+        if (processKeyDown(ysKey::Code::Escape)) {
             break;
         }
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::Return)) {
-            m_audioSource->SetMode(ysAudioSource::Mode::Stop);
-            loadScript();
-            m_audioSource->SetMode(ysAudioSource::Mode::Loop);
-
-            // Leave the time this took out of the average frame rate, which sets how much
-            // time each frame simulates
-            ysTimingSystem::Get()->Initialize();
+        if (processKeyDown(ysKey::Code::Return)) {
+            reloadScript(m_carScript);
         }
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::Tab)) {
+        if (processKeyDown(ysKey::Code::L)) {
+            m_carList.open(m_dataRoot.ToString(), m_carScript);
+        }
+
+        if (processKeyDown(ysKey::Code::Tab)) {
             m_screen++;
             if (m_screen > 2) m_screen = 0;
         }
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::F)) {
+        if (processKeyDown(ysKey::Code::F)) {
             if (m_engine.GetGameWindow()->GetWindowStyle() != ysWindow::WindowStyle::Fullscreen) {
                 m_engine.GetGameWindow()->SetWindowStyle(ysWindow::WindowStyle::Fullscreen);
                 m_infoCluster->setLogMessage("Entered fullscreen mode");
@@ -469,7 +479,7 @@ void EngineSimApplication::run() {
 
         processEngineInput();
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::Insert) &&
+        if (processKeyDown(ysKey::Code::Insert) &&
             m_engine.GetGameWindow()->IsActive()) {
             if (!isRecording() && readyToRecord()) {
                 startRecording();
@@ -483,7 +493,7 @@ void EngineSimApplication::run() {
             stopRecording();
         }
 
-        if (!m_paused || m_engine.ProcessKeyDown(ysKey::Code::Right)) {
+        if (!m_paused || processKeyDown(ysKey::Code::Right)) {
             process(m_engine.GetFrameLength());
         }
 
@@ -556,6 +566,10 @@ void EngineSimApplication::loadEngine(
     createObjects(engine);
 
     m_viewParameters.Layer1 = engine->getMaxDepth();
+    if (m_viewParameters.Layer0 >= m_viewParameters.Layer1) {
+        m_viewParameters.Layer0 = 0; // The previous engine had more layers
+    }
+
     engine->calculateDisplacement();
 
     m_simulator->setSimulationFrequency(engine->getSimulationFrequency());
@@ -703,7 +717,46 @@ const SimulationObject::ViewParameters &
     return m_viewParameters;
 }
 
-bool EngineSimApplication::loadScript() {
+bool EngineSimApplication::isKeyDown(ysKey::Code key) {
+    return !m_carList.isOpen()
+        && !m_capturedKeys.contains(static_cast<int>(key))
+        && m_engine.IsKeyDown(key);
+}
+
+bool EngineSimApplication::processKeyDown(ysKey::Code key) {
+    return !m_carList.isOpen()
+        && !m_capturedKeys.contains(static_cast<int>(key))
+        && m_engine.ProcessKeyDown(key);
+}
+
+void EngineSimApplication::processCarListInput() {
+    const bool open = m_carList.isOpen();
+    for (int i = 0; i < static_cast<int>(ysKey::Code::Count); ++i) {
+        const ysKey::Code key = static_cast<ysKey::Code>(i);
+        if (!m_capturedKeys.update(i, open, m_engine.IsKeyDown(key))) continue;
+
+        if (key == ysKey::Code::Up) m_carList.move(-1);
+        else if (key == ysKey::Code::Down) m_carList.move(1);
+        else if (key == ysKey::Code::Return) m_carList.startLoading();
+        else if (key == ysKey::Code::Escape) m_carList.close();
+    }
+}
+
+bool EngineSimApplication::reloadScript(const std::string &carScript) {
+    m_audioSource->SetMode(ysAudioSource::Mode::Stop);
+    const bool loaded = loadScript(carScript);
+    m_audioSource->SetMode(ysAudioSource::Mode::Loop);
+
+    if (loaded) m_carScript = carScript;
+
+    // Leave the time this took out of the average frame rate, which sets how much
+    // time each frame simulates
+    ysTimingSystem::Get()->Initialize();
+
+    return loaded;
+}
+
+bool EngineSimApplication::loadScript(const std::string &carScript) {
     Engine *engine = nullptr;
     Vehicle *vehicle = nullptr;
     Transmission *transmission = nullptr;
@@ -715,15 +768,25 @@ bool EngineSimApplication::loadScript() {
     searchPaths.push_back(m_dataRoot.Append("assets").ToString());
     searchPaths.push_back(m_dataRoot.Append("es").ToString());
 
-    // Try and load the local version first, if not fallback to the default one in data
-    std::vector<piranha::IrPath> dataPaths;
-    dataPaths.push_back(m_userData.ToString());
-    dataPaths.push_back(m_dataRoot.ToString());
+    std::string problem;
+    std::vector<piranha::IrPath> scripts;
+    if (carScript.empty()) {
+        // Try and load the local version first, if not fallback to the default one in data
+        scripts.push_back(m_userData.Append("assets/main.mr").ToString());
+        scripts.push_back(m_dataRoot.Append("assets/main.mr").ToString());
+        problem = "No assets/main.mr in " + m_userData.ToString() + " or " + m_dataRoot.ToString();
+    }
+    else {
+        const std::string path = m_outputPath.Append("picked_car.mr").ToString();
+        std::ofstream file(path);
+        file << CarList::mainScript(carScript);
+        file.close();
+        if (file) scripts.push_back(path);
+        problem = "Can't write " + path;
+    }
 
-    std::string problem = "No assets/main.mr in " + m_userData.ToString() + " or " + m_dataRoot.ToString();
-    for (const auto &dataPath : dataPaths) {
+    for (const auto &script : scripts) {
         // Skip this path if the script doesn't exist
-        const auto script = dataPath.append("assets/main.mr");
         if (!script.exists()) {
             continue;
         }
@@ -735,7 +798,8 @@ bool EngineSimApplication::loadScript() {
         const bool compiled = compiler.compile(script.toString(), outputLog);
         if (compiled) {
             const es_script::Compiler::Output output = compiler.execute();
-            configure(output.applicationSettings);
+            // A car doesn't set a theme, so keep the one from main.mr
+            if (carScript.empty()) configure(output.applicationSettings);
 
             engine = output.engine;
             vehicle = output.vehicle;
@@ -744,9 +808,9 @@ bool EngineSimApplication::loadScript() {
 
         compiler.destroy();
 
-        problem = compiled
-            ? script.toString() + " doesn't set an engine"
-            : script.toString() + " doesn't compile:\n" + outputLog.str();
+        problem = (carScript.empty() ? script.toString() : carScript) + (compiled
+            ? " doesn't set an engine"
+            : " doesn't compile:\n" + outputLog.str());
 
         // Don't try any other scripts or we'd nuke the error log
         break;
@@ -759,7 +823,7 @@ bool EngineSimApplication::loadScript() {
     if (engine == nullptr) {
         outputLogFile << problem << "\n";
         fprintf(stderr, "%s\nThis is also in %s\n", problem.c_str(), outputLogPath.c_str());
-        if (m_infoCluster != nullptr) m_infoCluster->setLogMessage("SCRIPT ERROR, SEE error_log.log");
+        if (m_infoCluster != nullptr) m_infoCluster->setLogMessage(ScriptErrorMessage);
 
         // Keep the current engine, if there is one
         return false;
@@ -800,14 +864,14 @@ void EngineSimApplication::processEngineInput() {
     }
 
     const float dt = m_engine.GetFrameLength();
-    const bool fineControlMode = m_engine.IsKeyDown(ysKey::Code::Space);
+    const bool fineControlMode = isKeyDown(ysKey::Code::Space);
 
     const int mouseWheel = m_engine.GetMouseWheel();
     const int mouseWheelDelta = mouseWheel - m_lastMouseWheel;
     m_lastMouseWheel = mouseWheel;
 
     bool fineControlInUse = false;
-    if (m_engine.IsKeyDown(ysKey::Code::Z)) {
+    if (isKeyDown(ysKey::Code::Z)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
@@ -820,7 +884,7 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage("[Z] - Set volume to " + std::to_string(audioParams.volume));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::X)) {
+    else if (isKeyDown(ysKey::Code::X)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
@@ -833,7 +897,7 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage("[X] - Set convolution level to " + std::to_string(audioParams.convolution));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::C)) {
+    else if (isKeyDown(ysKey::Code::C)) {
         const double rate = fineControlMode
             ? 0.00001
             : 0.001;
@@ -846,7 +910,7 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage("[C] - Set high freq. gain to " + std::to_string(audioParams.dF_F_mix));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::V)) {
+    else if (isKeyDown(ysKey::Code::V)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
@@ -859,7 +923,7 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage("[V] - Set low freq. noise to " + std::to_string(audioParams.airNoise));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::B)) {
+    else if (isKeyDown(ysKey::Code::B)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
@@ -872,7 +936,7 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage("[B] - Set high freq. noise to " + std::to_string(audioParams.inputSampleNoise));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::N)) {
+    else if (isKeyDown(ysKey::Code::N)) {
         const double rate = fineControlMode
             ? 10.0
             : 100.0;
@@ -886,7 +950,7 @@ void EngineSimApplication::processEngineInput() {
 
         m_infoCluster->setLogMessage("[N] - Set simulation freq to " + std::to_string(m_simulator->getSimulationFrequency()));
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::G) && m_simulator->m_dyno.m_hold) {
+    else if (isKeyDown(ysKey::Code::G) && m_simulator->m_dyno.m_hold) {
         if (mouseWheelDelta > 0) {
             m_dynoSpeed += m_iceEngine->getDynoHoldStep();
         }
@@ -902,16 +966,16 @@ void EngineSimApplication::processEngineInput() {
 
     const double prevTargetThrottle = m_targetSpeedSetting;
     m_targetSpeedSetting = fineControlMode ? m_targetSpeedSetting : 0.0;
-    if (m_engine.IsKeyDown(ysKey::Code::Q)) {
+    if (isKeyDown(ysKey::Code::Q)) {
         m_targetSpeedSetting = 0.01;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::W)) {
+    else if (isKeyDown(ysKey::Code::W)) {
         m_targetSpeedSetting = 0.1;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::E)) {
+    else if (isKeyDown(ysKey::Code::E)) {
         m_targetSpeedSetting = 0.2;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::R)) {
+    else if (isKeyDown(ysKey::Code::R)) {
         m_targetSpeedSetting = 1.0;
     }
     else if (fineControlMode && !fineControlInUse) {
@@ -925,7 +989,7 @@ void EngineSimApplication::processEngineInput() {
     m_speedSetting = m_targetSpeedSetting * 0.5 + 0.5 * m_speedSetting;
 
     m_iceEngine->setSpeedControl(m_speedSetting);
-    if (m_engine.ProcessKeyDown(ysKey::Code::M)) {
+    if (processKeyDown(ysKey::Code::M)) {
         const int currentLayer = getViewParameters().Layer0;
         if (currentLayer + 1 < m_iceEngine->getMaxDepth()) {
             setViewLayer(currentLayer + 1);
@@ -934,14 +998,14 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage("[M] - Set render layer to " + std::to_string(getViewParameters().Layer0));
     }
 
-    if (m_engine.ProcessKeyDown(ysKey::Code::OEM_Comma)) {
+    if (processKeyDown(ysKey::Code::OEM_Comma)) {
         if (getViewParameters().Layer0 - 1 >= 0)
             setViewLayer(getViewParameters().Layer0 - 1);
 
         m_infoCluster->setLogMessage("[,] - Set render layer to " + std::to_string(getViewParameters().Layer0));
     }
 
-    if (m_engine.ProcessKeyDown(ysKey::Code::D)) {
+    if (processKeyDown(ysKey::Code::D)) {
         m_simulator->m_dyno.m_enabled = !m_simulator->m_dyno.m_enabled;
 
         const std::string msg = m_simulator->m_dyno.m_enabled
@@ -950,7 +1014,7 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (m_engine.ProcessKeyDown(ysKey::Code::H)) {
+    if (processKeyDown(ysKey::Code::H)) {
         m_simulator->m_dyno.m_hold = !m_simulator->m_dyno.m_hold;
 
         const std::string msg = m_simulator->m_dyno.m_hold
@@ -984,7 +1048,7 @@ void EngineSimApplication::processEngineInput() {
     m_simulator->m_dyno.m_rotationSpeed = m_dynoSpeed;
 
     const bool prevStarterEnabled = m_simulator->m_starterMotor.m_enabled;
-    if (m_engine.IsKeyDown(ysKey::Code::S)) {
+    if (isKeyDown(ysKey::Code::S)) {
         m_simulator->m_starterMotor.m_enabled = true;
     }
     else {
@@ -998,7 +1062,7 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (m_engine.ProcessKeyDown(ysKey::Code::A)) {
+    if (processKeyDown(ysKey::Code::A)) {
         m_simulator->getEngine()->getIgnitionModule()->m_enabled =
             !m_simulator->getEngine()->getIgnitionModule()->m_enabled;
 
@@ -1008,13 +1072,13 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (m_engine.ProcessKeyDown(ysKey::Code::Up)) {
+    if (processKeyDown(ysKey::Code::Up)) {
         m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() + 1);
 
         m_infoCluster->setLogMessage(
             "UPSHIFTED TO " + std::to_string(m_simulator->getTransmission()->getGear() + 1));
     }
-    else if (m_engine.ProcessKeyDown(ysKey::Code::Down)) {
+    else if (processKeyDown(ysKey::Code::Down)) {
         m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() - 1);
 
         if (m_simulator->getTransmission()->getGear() != -1) {
@@ -1026,24 +1090,24 @@ void EngineSimApplication::processEngineInput() {
         }
     }
 
-    if (m_engine.IsKeyDown(ysKey::Code::T)) {
+    if (isKeyDown(ysKey::Code::T)) {
         m_targetClutchPressure -= 0.2 * dt;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::U)) {
+    else if (isKeyDown(ysKey::Code::U)) {
         m_targetClutchPressure += 0.2 * dt;
     }
-    else if (m_engine.IsKeyDown(ysKey::Code::Shift)) {
+    else if (isKeyDown(ysKey::Code::Shift)) {
         m_targetClutchPressure = 0.0;
         m_infoCluster->setLogMessage("CLUTCH DEPRESSED");
     }
-    else if (!m_engine.IsKeyDown(ysKey::Code::Y)) {
+    else if (!isKeyDown(ysKey::Code::Y)) {
         m_targetClutchPressure = 1.0;
     }
 
     m_targetClutchPressure = clamp(m_targetClutchPressure);
 
     double clutchRC = 0.001;
-    if (m_engine.IsKeyDown(ysKey::Code::Space)) {
+    if (isKeyDown(ysKey::Code::Space)) {
         clutchRC = 1.0;
     }
 
@@ -1159,6 +1223,11 @@ void EngineSimApplication::renderScene() {
         m_screenHeight,
         m_displayAngle);
 
+    // Over the engine, the only part of any screen without text, which would show through
+    m_carListView->m_bounds = m_engineView->m_bounds;
+    m_carListView->setVisible(m_carList.isOpen());
+    m_carListView->activate();
+
     m_geometryGenerator.reset();
 
     render();
@@ -1187,8 +1256,10 @@ void EngineSimApplication::refreshUserInterface() {
     m_loadSimulationCluster = m_uiManager.getRoot()->addElement<LoadSimulationCluster>();
     m_mixerCluster = m_uiManager.getRoot()->addElement<MixerCluster>();
     m_infoCluster = m_uiManager.getRoot()->addElement<InfoCluster>();
+    m_carListView = m_uiManager.getRoot()->addElement<CarListView>();
 
     m_infoCluster->setEngine(m_iceEngine);
+    m_carListView->setCarList(&m_carList);
     m_rightGaugeCluster->m_simulator = m_simulator;
     m_rightGaugeCluster->setEngine(m_iceEngine);
     m_oscCluster->setSimulator(m_simulator);
