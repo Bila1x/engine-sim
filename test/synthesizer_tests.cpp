@@ -278,9 +278,10 @@ double cabinGain(double from, double to) {
     return 10 * std::log10(power[1] / power[0]);
 }
 
-// Expected: the average of 411 cars relative to 50-200 Hz, from Fig. 2 of Hills et al. 2008,
-// https://doi.org/10.1016/j.jsv.2008.09.029. Cars differ by about 5 dB.
-TEST(SynthesizerTests, CabinDullsTheSoundLikeRealCars) {
+// Expected: the average of 411 copies of one small hatchback, relative to 50-200 Hz, from Fig. 2
+// of Hills et al. 2008, https://doi.org/10.1016/j.jsv.2008.09.029. Even those copies differ by
+// about 5 dB.
+TEST(SynthesizerTests, CabinDullsTheSoundLikeARealCar) {
     EXPECT_NEAR(cabinGain(50, 200), 0, 3);
     EXPECT_NEAR(cabinGain(250, 500), -7.5, 4);
     EXPECT_NEAR(cabinGain(600, 1600), -19.5, 5);
@@ -304,9 +305,9 @@ TEST(SynthesizerTests, MovingIntoTheCabinAndOutDoesNotClick) {
             const std::vector<int16_t> moving = renderTone(frequency, !inwards, inwards, 1, 0.6);
             EXPECT_LE(roughest(moving, 22050), usual + 10);
 
-            // Afterwards it sounds as if it had always been there
+            // Right after the 50 ms fade, it sounds as if it had always been there
             const std::vector<int16_t> &settled = inwards ? cabin : outside;
-            for (size_t i = 40000; i < moving.size(); ++i) ASSERT_NEAR(moving[i], settled[i], 2);
+            for (size_t i = 28700; i < moving.size(); ++i) ASSERT_NEAR(moving[i], settled[i], 2);
         }
     }
 }

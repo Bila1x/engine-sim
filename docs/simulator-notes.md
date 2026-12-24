@@ -26,10 +26,12 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
   normalises the level.
 - **The cabin** (`P` in the app, `./sim record --listener cabin`) is one filter for every car,
   in `src/cabin.cpp`, applied to the sum of the exhausts. Its level per third-octave band
-  follows the average of 411 cars in Fig. 2 of
+  follows Fig. 2 of
   [Hills et al. 2008](https://resource.isvr.soton.ac.uk/staff/pubs/PubPDFs/Pub10637.pdf),
-  read off the chart: relative to 50-200 Hz, -6 dB at 315 Hz, -9 at 500, -20 at 1000. Those
-  cars aren't Mustangs, and the chart is for loudspeakers in front of them, not at the tailpipe.
+  read off the chart: relative to 50-200 Hz, -6 dB at 315 Hz, -9 at 500, -20 at 1000. That is
+  the average of 411 copies of one small three-door hatchback, from loudspeakers in front of
+  it to a rear seat. A Mustang's cabin, heard from the driver's seat with the sound coming
+  from the tailpipe, may well differ.
 - **The cabin only carries exhaust sound:** no engine, intake, road or wind noise, nor what
   reaches the body through the exhaust's mounts. The filter keeps the lows as loud as outside,
   so the cabin isn't quieter, only duller.

@@ -5,8 +5,9 @@
 #include <cmath>
 
 // A box with sound coming in at the back, in metres: firewall to rear window, width, height.
-// Plausible for a mid-size car, and placed so that the level in each third-octave band is
-// within about 3 dB of the average measured on 411 cars (docs/simulator-notes.md).
+// Plausible for a mid-size car, and placed so that the level in each third-octave band from
+// 50 to 1600 Hz is within about 3 dB of that measured in a small hatchback
+// (docs/simulator-notes.md). Above that, it lets through 3 to 9 dB too much.
 constexpr double Size[] = { 2.1, 1.4, 1.1 };
 constexpr double Source[] = { 2.0, 0.35, 0.2 };
 constexpr double Ear[] = { 1.2, 0.35, 0.9 };
