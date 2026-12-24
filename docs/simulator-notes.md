@@ -18,16 +18,35 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
   about 0.57 wherever timing differences matter.
 - **Delays assume `simulation_frequency: 10000`.** Any other rate shifts them.
 - **Responses are cut** to 10,000 samples, and trailing samples below 100 are dropped.
-- **The app's leveler pumps and clips.** It recovers in ~10 ms, between exhaust pulses. The
-  runner bypasses it, so the app sounds rougher than the recordings, and an impulse
-  response's `volume` affects the app only.
+- **The app's leveler pumps and clips.** Its peak decays with a 23 ms time constant, losing
+  about a third in 10 ms, so the gain rises between exhaust pulses. The runner bypasses it,
+  so the app sounds rougher than the recordings.
+- **An impulse response's `volume`** sets the balance between exhaust systems that use
+  different responses. Where they all share one, it only matters in the app: the runner
+  normalises the level.
 - Measure engine orders in the crank-angle domain, as `./sim record` does for `dyno_pull`.
   A plain FFT smears them while the revs change.
+
+## What the fault checks can miss
+
+`./sim record` and `./sim check` look for the faults below. They can't tell whether an
+engine sounds right.
+
+- **Silence:** 0.5 s or more at zero while the engine should be running.
+- **Clicks:** isolated spikes and jumps, found by their energy above 14 kHz. That catches a
+  one-sample spike of 2,000 (6% of full scale) anywhere, but only about 5 in 6 cuts, because
+  a cut where the waveform happens to line up leaves no jump. More than about 25 clicks per
+  second count as part of the sound; look for those in `spectrograms.png`.
+- **Clipping, stalls, timeouts:** reported by the runner while it renders, so `./sim check`
+  doesn't repeat them.
+- **Skipped gears:** any gear that got less than 0.3 s with the clutch locked and the
+  throttle open.
 
 ## Driving
 
 - The core has no idle control and stalls when the throttle snaps shut. The runner adds an
-  idle-air valve; the app has none.
+  idle-air valve that keeps the revs near 12% of redline or above (`--idle` changes that);
+  the app has none.
 - `throttle` is the pedal: plate angle follows `1 - pedal^throttle_gamma`. In neutral,
   0.3 is enough to reach 5500 rpm.
 

@@ -9,6 +9,7 @@ cars/s197-mustang/
   v6.mr             engine, vehicle and transmission, ending in `public node main`
   v6_exhaust.py     generates the exhaust impulse response
   v6_exhaust.wav    its output, 16-bit mono 44.1 kHz
+  scenarios/        optional: `.scn` files that suit only this car
 ```
 
 To open a car in the Windows app, import it from `assets/main.mr`:
@@ -47,11 +48,17 @@ To open a car in the Windows app, import it from `assets/main.mr`:
    nearly 60% torque.
 
 4. **Set the idle** with `idle_throttle_plate_position`. On the Mustang, 0.995 idles at
-   740 rpm, 0.993 at 1050 and 0.990 at 1340.
+   740 rpm, 0.993 at 1050 and 0.990 at 1466. Once the engine runs, the runner also opens an
+   idle-air valve as the revs fall to 12% of redline, so closing the plate further doesn't
+   lower the idle below about that; it only ends in `engine did not start` (at 0.998 here).
+   `--idle RPM` on `./sim record` moves that floor. It isn't stored with the car, so if a car
+   needs it, put the full command in the car's README.
 
 5. **Model the exhaust.** Copy `v6_exhaust.py` and change the dimensions to match the car.
    Cylinders that merge into one pipe share a response; separate tailpipes get their own.
    Read "Exhaust sound" in `docs/simulator-notes.md` before changing lengths or volumes.
 
 6. **Record** with `./sim record`, and check that 0-60 mph is near the real figure. The
-   simulator has no driveline loss, so multiply the vehicle's mass by about 1.17.
+   simulator has no driveline loss, so multiply the vehicle's mass by about 1.17. If the car
+   has its own `scenarios/`, record those too, by path:
+   `./sim record cars/<model>/<engine>.mr cars/<model>/scenarios/<name>.scn`.

@@ -8,7 +8,8 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
 
 - `cars/<model>/`: one folder per car model, holding engine scripts, their exhaust
   responses, and a README with specs, sources and what is estimated.
-- `tools/headless/`: the runner (`main.cpp`), the CLI (`sim.py`) and scenarios.
+- `tools/headless/`: the runner (`main.cpp`), the CLI (`sim.py`), its tests and the stock
+  scenarios.
 - Everything else is upstream: the simulation core (`src/`, `include/`, `scripting/`,
   `es/`), the Windows app and its bundled engines (`assets/engines/`).
 
@@ -24,8 +25,9 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
 - You can't hear the result. Judge it by the measurements `./sim record` prints and by
   opening its `spectrograms.png`, then ask the user to listen. Report "measured", and
   leave "sounds right" to them.
-- Work is done when `./sim test` shows no new failures and `./sim record` reports no
-  problems for every car touched.
+- Work is done when `./sim test` shows no new failures and, for every car touched,
+  `./sim record` reports no problems with the stock scenarios and with those in the car's
+  own `scenarios/` folder, if it has one.
 - Keep core changes valid for MSVC too. The Windows app can't be built here, so tell the
   user when a core change is untested there.
 - Submodules are third-party and stay unmodified; work around them in
