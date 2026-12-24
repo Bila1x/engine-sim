@@ -16,15 +16,53 @@
 
 #include "../scripting/include/compiler.h"
 
+#include <delta-studio/include/yds_error_handler.h>
+
+#include "build_info.h"
+
 #include <chrono>
 #include <stdlib.h>
+#include <fstream>
 #include <sstream>
 
 #if ATG_ENGINE_SIM_DISCORD_ENABLED
-#include "../discord/Discord.h"
+#include "../include/discord.h"
 #endif
 
-std::string EngineSimApplication::s_buildVersion = "0.1.12a";
+std::string EngineSimApplication::s_buildVersion = ENGINE_SIM_PROJECT_VERSION "a" "-" ENGINE_SIM_SYSTEM_NAME;
+
+struct LoggingErrorHandler : ysErrorHandler {
+    void OnError(ysError error, unsigned int line, ysObject *object, const char *file) override {
+        printf("Error @ %s:%i - %i\n", file, line, static_cast<int>(error));
+    }
+};
+
+// The app's folder inside one of the user's base folders, following the XDG base directory
+// specification: an unset or empty variable means the fallback, relative to the home folder.
+static dbasic::Path userFolder(const char *variable, const char *fallback) {
+    const char *base = getenv(variable);
+    const char *home = getenv("HOME");
+
+    dbasic::Path folder;
+    if (base != nullptr && base[0] != '\0') {
+        folder = dbasic::Path(base).Append("engine-sim");
+    }
+    else if (home != nullptr && home[0] != '\0') {
+        folder = dbasic::Path(home).Append(fallback).Append("engine-sim");
+    }
+    else {
+        return dbasic::GetModulePath();
+    }
+
+    try {
+        if (!folder.Exists()) folder.CreateDir();
+    }
+    catch (const std::exception &e) {
+        fprintf(stderr, "Can't create %s: %s\n", folder.ToString().c_str(), e.what());
+    }
+
+    return folder;
+}
 
 EngineSimApplication::EngineSimApplication() {
     m_assetPath = "";
@@ -82,6 +120,8 @@ EngineSimApplication::EngineSimApplication() {
     m_viewParameters.Layer1 = 0;
 
     m_displayAngle = 0.0f;
+
+    ysErrorSystem::GetInstance()->AttachErrorHandler(&m_error_handler);
 }
 
 EngineSimApplication::~EngineSimApplication() {
@@ -90,10 +130,25 @@ EngineSimApplication::~EngineSimApplication() {
 
 void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI api) {
     dbasic::Path modulePath = dbasic::GetModulePath();
-    dbasic::Path confPath = modulePath.Append("delta.conf");
 
-    std::string enginePath = "../dependencies/submodules/delta-studio/engines/basic";
-    m_assetPath = "../assets";
+    // Check the env var for where to load fixed data from
+    if (getenv("ENGINE_SIM_DATA_ROOT") != nullptr) {
+        m_dataRoot = getenv("ENGINE_SIM_DATA_ROOT");
+    } else {
+        m_dataRoot = ENGINE_SIM_DATA_ROOT;
+    }
+
+    // Grab the userdata folder (input files that aren't from fixed data)
+    m_userData = userFolder("XDG_DATA_HOME", ".local/share");
+
+    // Setup output files (log files, videos, etc...)
+    m_outputPath = userFolder("XDG_STATE_HOME", ".local/state");
+
+    std::string enginePath = m_dataRoot.Append("dependencies/submodules/delta-studio/engines/basic").ToString();
+    m_assetPath = m_dataRoot.Append("assets").ToString();
+
+    // Read in local config to pick replacement locations
+    dbasic::Path confPath = modulePath.Append("delta.conf");
     if (confPath.Exists()) {
         std::fstream confFile(confPath.ToString(), std::ios::in);
 
@@ -101,8 +156,6 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
         std::getline(confFile, m_assetPath);
         enginePath = modulePath.Append(enginePath).ToString();
         m_assetPath = modulePath.Append(m_assetPath).ToString();
-
-        confFile.close();
     }
 
     m_engine.GetConsole()->SetDefaultFontDirectory(enginePath + "/fonts/");
@@ -121,7 +174,10 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
     settings.WindowWidth = 1920;
     settings.WindowHeight = 1080;
 
-    m_engine.CreateGameWindow(settings);
+    if (m_engine.CreateGameWindow(settings) != ysError::None) {
+        fprintf(stderr, "Can't create the window, or load the shaders in %s\n", shaderPath.c_str());
+        exit(EXIT_FAILURE);
+    }
 
     m_engine.GetDevice()->CreateSubRenderTarget(
         &m_mainRenderTarget,
@@ -164,7 +220,9 @@ void EngineSimApplication::initialize() {
     m_textRenderer.SetRenderer(m_engine.GetUiRenderer());
     m_textRenderer.SetFont(m_engine.GetConsole()->GetFont());
 
-    loadScript();
+    if (!loadScript()) {
+        exit(EXIT_FAILURE);
+    }
 
     m_audioBuffer.initialize(44100, 44100);
     m_audioBuffer.m_writePointer = (int)(44100 * 0.1);
@@ -260,7 +318,10 @@ void EngineSimApplication::process(float frame_dt) {
     SampleOffset currentLead = m_audioBuffer.offsetDelta(safeWritePosition, writePosition);
     SampleOffset newLead = m_audioBuffer.offsetDelta(safeWritePosition, targetWritePosition);
 
-    if (currentLead > 44100 * 0.5) {
+    // The lead only ever shrinks between frames, so if it looks longer than what was written,
+    // playback has overtaken the write pointer
+    if (currentLead > newLead + (SampleOffset)(44100 * 0.05)) {
+        silenceAudio(0, 44100);
         m_audioBuffer.m_writePointer = m_audioBuffer.getBufferIndex(safeWritePosition, (int)(44100 * 0.05));
         currentLead = m_audioBuffer.offsetDelta(safeWritePosition, m_audioBuffer.m_writePointer);
         maxWrite = m_audioBuffer.offsetDelta(m_audioBuffer.m_writePointer, targetWritePosition);
@@ -305,10 +366,31 @@ void EngineSimApplication::process(float frame_dt) {
         m_audioBuffer.commitBlock(readSamples);
     }
 
+    // The rest of the buffer still holds the previous second. Silence it, so that a late
+    // frame leaves a gap instead of repeating old sound.
+    silenceAudio(
+        m_audioBuffer.m_writePointer,
+        m_audioBuffer.offsetDelta(m_audioBuffer.m_writePointer, m_audioSource->GetCurrentPosition()));
+
     m_performanceCluster->addInputBufferUsageSample(
         (double)m_simulator->getSynthesizerInputLatency() / m_simulator->getSynthesizerInputLatencyTarget());
     m_performanceCluster->addAudioLatencySample(
         m_audioBuffer.offsetDelta(m_audioSource->GetCurrentWritePosition(), m_audioBuffer.m_writePointer) / (44100 * 0.1));
+}
+
+void EngineSimApplication::silenceAudio(SampleOffset offset, SampleOffset samples) {
+    if (samples == 0) return;
+
+    SampleOffset size0 = 0, size1 = 0;
+    void *data0 = nullptr, *data1 = nullptr;
+    const ysError error =
+        m_audioSource->LockBufferSegment(offset, samples, &data0, &size0, &data1, &size1);
+    if (error != ysError::None) return;
+
+    if (size0 > 0) memset(data0, 0, size0 * sizeof(int16_t));
+    if (size1 > 0) memset(data1, 0, size1 * sizeof(int16_t));
+
+    m_audioSource->UnlockBufferSegments(data0, size0, data1, size1);
 }
 
 void EngineSimApplication::render() {
@@ -356,9 +438,11 @@ void EngineSimApplication::run() {
         if (m_engine.ProcessKeyDown(ysKey::Code::Return)) {
             m_audioSource->SetMode(ysAudioSource::Mode::Stop);
             loadScript();
-            if (m_simulator->getEngine() != nullptr) {
-                m_audioSource->SetMode(ysAudioSource::Mode::Loop);
-            }
+            m_audioSource->SetMode(ysAudioSource::Mode::Loop);
+
+            // Leave the time this took out of the average frame rate, which sets how much
+            // time each frame simulates
+            ysTimingSystem::Get()->Initialize();
         }
 
         if (m_engine.ProcessKeyDown(ysKey::Code::Tab)) {
@@ -432,6 +516,8 @@ void EngineSimApplication::destroy() {
 
     m_simulator->destroy();
     m_audioBuffer.destroy();
+
+    m_geometryGenerator.destroy();
 }
 
 void EngineSimApplication::loadEngine(
@@ -467,13 +553,6 @@ void EngineSimApplication::loadEngine(
 
     m_simulator = engine->createSimulator(vehicle, transmission);
 
-    if (engine == nullptr || vehicle == nullptr || transmission == nullptr) {
-        m_iceEngine = nullptr;
-        m_viewParameters.Layer1 = 0;
-
-        return;
-    }
-
     createObjects(engine);
 
     m_viewParameters.Layer1 = engine->getMaxDepth();
@@ -490,15 +569,24 @@ void EngineSimApplication::loadEngine(
     for (int i = 0; i < engine->getExhaustSystemCount(); ++i) {
         ImpulseResponse *response = engine->getExhaustSystem(i)->getImpulseResponse();
 
-        ysWindowsAudioWaveFile waveFile;
-        waveFile.OpenFile(response->getFilename().c_str());
-        waveFile.InitializeInternalBuffer(waveFile.GetSampleCount());
-        waveFile.FillBuffer(0);
+        ysAudioWaveFile waveFile;
+        const bool loaded =
+            waveFile.OpenFile(response->getFilename().c_str()) == ysAudioFile::Error::None
+            && waveFile.GetAudioParameters()->m_bitsPerSample == 16
+            && waveFile.GetAudioParameters()->m_channelCount == 1
+            && waveFile.InitializeInternalBuffer(waveFile.GetSampleCount()) == ysAudioFile::Error::None
+            && waveFile.FillBuffer(0) == ysAudioFile::Error::None;
         waveFile.CloseFile();
 
+        if (!loaded) {
+            fprintf(stderr, "Can't use impulse response %s, so its exhaust is unfiltered: it must be a 16-bit mono WAV\n",
+                response->getFilename().c_str());
+        }
+
+        const int16_t unfiltered = INT16_MAX;
         m_simulator->synthesizer().initializeImpulseResponse(
-            reinterpret_cast<const int16_t *>(waveFile.GetBuffer()),
-            waveFile.GetSampleCount(),
+            loaded ? reinterpret_cast<const int16_t *>(waveFile.GetBuffer()) : &unfiltered,
+            loaded ? waveFile.GetSampleCount() : 1,
             response->getVolume(),
             i
         );
@@ -574,7 +662,7 @@ void EngineSimApplication::createObjects(Engine *engine) {
 
         CombustionChamberObject *ccObject = new CombustionChamberObject;
         ccObject->initialize(this);
-        ccObject->m_chamber = m_iceEngine->getChamber(i);
+        ccObject->m_chamber = engine->getChamber(i);
         m_objects.push_back(ccObject);
     }
 
@@ -615,30 +703,67 @@ const SimulationObject::ViewParameters &
     return m_viewParameters;
 }
 
-void EngineSimApplication::loadScript() {
+bool EngineSimApplication::loadScript() {
     Engine *engine = nullptr;
     Vehicle *vehicle = nullptr;
     Transmission *transmission = nullptr;
 
 #ifdef ATG_ENGINE_SIM_PIRANHA_ENABLED
-    es_script::Compiler compiler;
-    compiler.initialize();
-    const bool compiled = compiler.compile("../assets/main.mr");
-    if (compiled) {
-        const es_script::Compiler::Output output = compiler.execute();
-        configure(output.applicationSettings);
+    // Search for user defined assets first, then fallback to data
+    std::vector<piranha::IrPath> searchPaths;
+    searchPaths.push_back(m_userData.Append("assets").ToString());
+    searchPaths.push_back(m_dataRoot.Append("assets").ToString());
+    searchPaths.push_back(m_dataRoot.Append("es").ToString());
 
-        engine = output.engine;
-        vehicle = output.vehicle;
-        transmission = output.transmission;
-    }
-    else {
-        engine = nullptr;
-        vehicle = nullptr;
-        transmission = nullptr;
+    // Try and load the local version first, if not fallback to the default one in data
+    std::vector<piranha::IrPath> dataPaths;
+    dataPaths.push_back(m_userData.ToString());
+    dataPaths.push_back(m_dataRoot.ToString());
+
+    std::string problem = "No assets/main.mr in " + m_userData.ToString() + " or " + m_dataRoot.ToString();
+    for (const auto &dataPath : dataPaths) {
+        // Skip this path if the script doesn't exist
+        const auto script = dataPath.append("assets/main.mr");
+        if (!script.exists()) {
+            continue;
+        }
+
+        std::ostringstream outputLog;
+
+        es_script::Compiler compiler;
+        compiler.initialize(searchPaths);
+        const bool compiled = compiler.compile(script.toString(), outputLog);
+        if (compiled) {
+            const es_script::Compiler::Output output = compiler.execute();
+            configure(output.applicationSettings);
+
+            engine = output.engine;
+            vehicle = output.vehicle;
+            transmission = output.transmission;
+        }
+
+        compiler.destroy();
+
+        problem = compiled
+            ? script.toString() + " doesn't set an engine"
+            : script.toString() + " doesn't compile:\n" + outputLog.str();
+
+        // Don't try any other scripts or we'd nuke the error log
+        break;
     }
 
-    compiler.destroy();
+    // Emptied if all went well
+    const auto outputLogPath = m_outputPath.Append("error_log.log").ToString();
+    std::ofstream outputLogFile(outputLogPath, std::ios::out);
+
+    if (engine == nullptr) {
+        outputLogFile << problem << "\n";
+        fprintf(stderr, "%s\nThis is also in %s\n", problem.c_str(), outputLogPath.c_str());
+        if (m_infoCluster != nullptr) m_infoCluster->setLogMessage("SCRIPT ERROR, SEE error_log.log");
+
+        // Keep the current engine, if there is one
+        return false;
+    }
 #endif /* ATG_ENGINE_SIM_PIRANHA_ENABLED */
 
     if (vehicle == nullptr) {
@@ -665,6 +790,8 @@ void EngineSimApplication::loadScript() {
 
     loadEngine(engine, vehicle, transmission);
     refreshUserInterface();
+
+    return true;
 }
 
 void EngineSimApplication::processEngineInput() {

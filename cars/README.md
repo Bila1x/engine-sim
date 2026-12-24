@@ -12,7 +12,7 @@ cars/s197-mustang/
   scenarios/        optional: `.scn` files that suit only this car
 ```
 
-To open a car in the Windows app, import it from `assets/main.mr`:
+To open a car in the desktop app, import it from `assets/main.mr`:
 `import "../cars/s197-mustang/v6.mr"`.
 
 ## Adding a car

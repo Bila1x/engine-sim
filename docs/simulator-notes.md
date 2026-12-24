@@ -50,6 +50,19 @@ engine sounds right.
 - `throttle` is the pedal: plate angle follows `1 - pedal^throttle_gamma`. In neutral,
   0.3 is enough to reach 5500 rpm.
 
+## Desktop app
+
+- One thread simulates, feeds the sound and draws. Each frame simulates 1 / average fps, and
+  at least 30 fps is assumed: below that, time slows down and the sound gets gaps. So
+  `RT/DT` has to stay well under 100 to leave room for drawing.
+- The Mustang measured 83 to 96 on a Core Ultra laptop held at 1.7 GHz by power saving, at
+  25 to 33 fps. Compiler flags made no difference.
+- To check it without a screen or speakers: run it in a container under Xvfb, or headless
+  Weston with Xwayland for the GPU, press keys with `xdotool`, and set
+  `SDL_AUDIODRIVER=disk` with `SDL_DISKAUDIOFILE` (SDL 3: `SDL_AUDIO_DISK_OUTPUT_FILE`) to
+  capture the sound. The first key sent to a new Xwayland window is lost.
+- delta-studio's tests of its SDL code are built with `-DENABLE_SDL_TESTS=ON`.
+
 ## `.mr` scripts
 
 - A `//` comment swallows a comma after it. Write `value, // comment`.
@@ -62,10 +75,8 @@ engine sounds right.
 
 ## C++
 
-- Only Clang builds it on Linux: GCC rejects piranha's MSVC-style template
-  specialisations. The other MSVC differences (missing includes, constants defined in
-  headers) are handled in `tools/headless/CMakeLists.txt`.
-- `tools/headless/compat/` stands in for delta-studio, the 800 MB DirectX engine that
+- GCC and Clang build it, and `./sim` uses Clang. MSVC is untested since the Linux port was merged.
+- `tools/headless/compat/` stands in for delta-studio, the 800 MB graphics engine that
   `src/synthesizer.cpp` includes. If a core file starts needing more of it, extend the
   stand-in.
 - Core sources are read from the root `CMakeLists.txt`, so a file added there is built here.

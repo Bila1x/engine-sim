@@ -1,8 +1,15 @@
 cmake_minimum_required(VERSION 3.10)
 
+include(CMakeDependentOption)
+
 option(DTV "Enable video output" OFF)
 option(PIRANHA_ENABLED "Enable scripting input" ON)
 option(DISCORD_ENABLED "Enable Discord Rich Presence" ON)
+
+# Default to compiling as Release in single-configuration generators
+if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
+endif()
 
 if (DTV)
     add_compile_definitions(ATG_ENGINE_SIM_VIDEO_CAPTURE)
@@ -20,7 +27,7 @@ endif (DISCORD_ENABLED)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER "cmake")
 
-project(engine-sim)
+project(engine-sim VERSION 0.1.12)
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -31,7 +38,8 @@ include(FetchContent)
 FetchContent_Declare(
     googletest
     URL
-    https://github.com/google/googletest/archive/609281088cfefc76f9d0ce82e1ff6c30cc3591e5.zip
+    # v1.14.0. Older ones don't configure with CMake 4.
+    https://github.com/google/googletest/archive/f8d7d77c06936315286eb55f8de22cd23c188571.zip
 )
 
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
@@ -134,6 +142,13 @@ add_library(engine-sim STATIC
     include/vtec_valvetrain.h
 )
 
+# Audio rendering spends most of its time here, and these compilers only vectorize it when
+# they may reorder the additions
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+    set_source_files_properties(src/convolution_filter.cpp
+        PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
+endif()
+
 target_link_libraries(engine-sim
     simple-2d-constraint-solver
     csv-io
@@ -190,18 +205,6 @@ if (PIRANHA_ENABLED)
         csv-io
         piranha)
 endif (PIRANHA_ENABLED)
-
-if (DISCORD_ENABLED)
-    add_library(discord STATIC
-        # Source files
-        dependencies/discord/Discord.cpp
-
-        # Include files
-        dependencies/discord/Discord.h
-        dependencies/discord/discord_register.h
-        dependencies/discord/discord_rpc.h
-    )
-endif (DISCORD_ENABLED)
 
 add_executable(engine-sim-app WIN32
     # Source files
@@ -274,10 +277,6 @@ add_executable(engine-sim-app WIN32
     include/info_cluster.h
 )
 
-target_link_libraries(engine-sim-app
-    engine-sim
-)
-
 if (DTV)
     target_link_libraries(engine-sim-app
         direct-to-video)
@@ -288,19 +287,48 @@ if (PIRANHA_ENABLED)
         engine-sim-script-interpreter)
 endif (PIRANHA_ENABLED)
 
-if (DISCORD_ENABLED)
-    add_library(discord-rpc STATIC IMPORTED)
-    set_property(TARGET discord-rpc PROPERTY IMPORTED_LOCATION ${PROJECT_SOURCE_DIR}/dependencies/discord/lib/discord-rpc.lib)
-    target_link_libraries(engine-sim-app
-    	discord
-	discord-rpc)
-endif (DISCORD_ENABLED)
-
 target_include_directories(engine-sim-app
     PUBLIC dependencies/submodules)
 
 add_subdirectory(dependencies)
 
+if (DISCORD_ENABLED)
+    target_sources(engine-sim-app PUBLIC
+        src/discord.cpp
+        include/discord.h
+    )
+    target_include_directories(engine-sim-app PUBLIC
+        dependencies/discord/include
+    )
+    target_link_libraries(engine-sim-app
+        discord-rpc
+    )
+endif (DISCORD_ENABLED)
+
+target_link_libraries(engine-sim-app
+    engine-sim
+)
+
+# ========================================================
+# Generated build info
+
+# Fallback if not provided: '..' suits the layout of the Windows release, and the
+# source folder lets the app start from any directory
+if (NOT DEFINED ENGINE_SIM_DATA_ROOT)
+    if (WIN32)
+        set(ENGINE_SIM_DATA_ROOT ".." CACHE STRING "Where to look for data")
+    else()
+        set(ENGINE_SIM_DATA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING "Where to look for data")
+    endif()
+endif()
+message(STATUS "Data root set to '${ENGINE_SIM_DATA_ROOT}'")
+
+configure_file(include/build_info.h.in
+    generated/build_info.h @ONLY)
+target_include_directories(engine-sim-app
+    PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+# ========================================================
 # GTEST
 
 enable_testing()
@@ -311,6 +339,13 @@ add_executable(engine-sim-test
     test/function_test.cpp
     test/synthesizer_tests.cpp
 )
+
+if (PIRANHA_ENABLED)
+    target_sources(engine-sim-test PRIVATE test/compiler_tests.cpp)
+    target_compile_definitions(engine-sim-test
+        PRIVATE ENGINE_SIM_TEST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(engine-sim-test engine-sim-script-interpreter)
+endif (PIRANHA_ENABLED)
 
 target_link_libraries(engine-sim-test
     gtest_main

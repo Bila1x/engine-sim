@@ -12,6 +12,7 @@
 #include "../../include/vehicle.h"
 #include "../../scripting/include/compiler.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -129,26 +130,26 @@ void writeWav(const std::string &path, const std::vector<int16_t> &samples) {
     if (!file) fail("can't write " + path);
 }
 
-// The .mr compiler finds es/ through the working directory and writes error_log.log
-// into it, so parallel runs would clobber each other. Give each one its own.
-class ScratchDirectory {
+// A script in the temporary directory, removed with this object.
+class TemporaryScript {
 public:
-    ScratchDirectory() : m_previous(fs::current_path()) {
-        std::string name = (fs::temp_directory_path() / "engine-sim-XXXXXX").string();
-        if (mkdtemp(name.data()) == nullptr) fail("can't create " + name);
-        m_path = name;
-        fs::create_directory_symlink(fs::path(REPOSITORY_ROOT) / "es", m_path / "es");
-        fs::current_path(m_path);
+    explicit TemporaryScript(const std::string &source) {
+        m_path = (fs::temp_directory_path() / "engine-sim-XXXXXX.mr").string();
+        const int file = mkstemps(m_path.data(), 3);
+        if (file < 0) fail("can't create " + m_path);
+        close(file);
+        std::ofstream(m_path) << source;
     }
 
-    ~ScratchDirectory() {
+    ~TemporaryScript() {
         std::error_code ignored;
-        fs::current_path(m_previous, ignored);
-        fs::remove_all(m_path, ignored);
+        fs::remove(m_path, ignored);
     }
+
+    const std::string &path() const { return m_path; }
 
 private:
-    fs::path m_path, m_previous;
+    std::string m_path;
 };
 
 class Session {
@@ -162,16 +163,15 @@ public:
                 + " (paths are relative to the repository root and must be inside it)");
         }
         const std::string engineFile = fs::absolute(enginePath).string();
-        const ScratchDirectory scratch;
-        const std::string wrapper = "wrapper.mr";
-        std::ofstream(wrapper)
-            << "import \"engine_sim.mr\"\n"
-            << "import \"" << engineFile << "\"\n"
-            << "main()\n";
+        const TemporaryScript wrapper(
+            "import \"engine_sim.mr\"\n"
+            "import \"" + engineFile + "\"\n"
+            "main()\n");
 
         es_script::Compiler compiler;
-        compiler.initialize();
-        const bool compiled = compiler.compile(wrapper);
+        compiler.initialize({(fs::path(REPOSITORY_ROOT) / "es").string()});
+        std::ostringstream log;
+        const bool compiled = compiler.compile(wrapper.path(), log);
         es_script::Compiler::Output output;
         if (compiled) {
             try { output = compiler.execute(); }
@@ -180,7 +180,7 @@ public:
 
         compiler.destroy();
         if (!compiled) {
-            std::cerr << std::ifstream("error_log.log").rdbuf();
+            std::cerr << log.str();
             if (readText(engineFile).find("public node main") == std::string::npos) {
                 fail(enginePath + " has no `public node main` that sets an engine, vehicle and transmission");
             }
