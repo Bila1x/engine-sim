@@ -44,6 +44,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | V + Scroll | Low frequency noise |
 | B + Scroll | High frequency noise |
 | N + Scroll | Simulation frequency |
+| P | Listen from inside the cabin, or from outside again |
 | M | Increase view layer |
 | , | Decrease view layer |
 | L | Choose a car (Up/Down to move, Enter to load, Escape to close) |

@@ -21,24 +21,14 @@ beside a wrong bore and stroke (3.76 x 3.41 in), so it isn't beyond doubt either
 **Estimated or fitted:** cam, head flow (its peak stays below the 220/168 cfm claimed for
 [modified heads](https://www.explorerforum.com/forums/threads/4-0l-sohc-v6-performance-heads.415338/)),
 combustion efficiency, rotating masses, intake volumes, ignition timing, idle speed, vehicle
-weight and drag, and every length and volume in `v6_exhaust.py`, including the cabin's.
+weight and drag, and every length and volume in `v6_exhaust.py`.
 
 **Measured:** 242 lb-ft @ 3500 rpm, 209 hp @ 5300 rpm, 0-60 mph in 6.5 s. The 3rd engine
 order (the firing frequency) dominates at low revs; orders 1.5 and 4.5 rise to match it above
 4000 rpm because the Y-pipe legs differ in length. That imbalance is what makes a V6 raspy.
 
-**Listening positions** (`./sim record cars/s197-mustang/v6.mr --listener NAME`), by the level
-of their impulse responses relative to 80-160 Hz:
-
-| | 20-40 Hz | 160-315 Hz | 315-630 Hz | 630-1250 Hz |
-| --- | --- | --- | --- | --- |
-| `outside` (default) | +3 dB | -7 dB | -6 dB | -11 dB |
-| `tailpipe`: 0.15 m away, no outdoor scatter | +1 dB | -4 dB | -8 dB | -9 dB |
-| `cabin`: driver's ear, windows shut | +4 dB | -8 dB | -21 dB | -35 dB |
-
-`outside` and `tailpipe` differ mostly in the ground bounce, so expect a subtle difference.
-In the cabin, order 1.5 overtakes the 3rd from 3750 rpm up.
-
 **Open:** nobody has compared it with the real car by ear yet, and no freely licensed
-recording of one turned up. To make it raspier, widen the difference between the two
+recording of one turned up, from outside or from the cabin. About the cabin,
+[Consumer Guide](https://consumerguide.com/used/2005-14-ford-mustang/) says that the V6
+"growls and booms unpleasantly as revs rise". To make it raspier, widen the difference between the two
 `exhaust_system` lengths; to make it brighter, raise the `leak` share in `v6_exhaust.py`.

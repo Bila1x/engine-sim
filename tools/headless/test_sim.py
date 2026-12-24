@@ -89,27 +89,20 @@ class Record(Case):
             self.assertIn(message, output)
 
     def test_listener(self):
-        engine = self.write('v6.mr', MUSTANG.read_text())
-        rate, response = wavfile.read(MUSTANG.with_name('v6_exhaust.wav'))
-        wavfile.write(self.folder / 'v6_exhaust.wav', rate, response)
-        wavfile.write(self.folder / 'v6_exhaust_cabin.wav', rate, -response)
-        scenario = self.write('blip.scn', 'start\nthrottle 0.3\nwait 1\n')
+        # In a folder of its own, so that the recordings are too
+        shutil.copy(LS, self.folder)
+        scenario = self.write('blip.scn', 'start\nthrottle 0.3\nwait 1.5\n')
         recordings = Path('workspace/recordings', self.folder.name)
         self.addCleanup(shutil.rmtree, recordings, ignore_errors=True)
-        for listener in ([], ['--listener', 'cabin']):
-            status, output = cli('record', engine, scenario, *listener)
+        muffled = {}
+        for listener in ('outside', 'cabin'):
+            status, output = cli('record', self.folder / LS.name, scenario, '--listener', listener)
             self.assertEqual(status, 0, output)
-        # Neither replaced the other, and an inverted response inverts the sound
-        outside, cabin = (wavfile.read(recordings / name / 'blip.wav')[1].astype(int) for name in ('v6', 'v6_cabin'))
-        self.assertGreater(np.abs(outside).max(), 10000)
-        self.assertLessEqual(np.abs(outside + cabin).max(), 1)
-
-    def test_listener_without_a_response(self):
-        earlier = self.write('idle.wav', 'from an earlier run')
-        status, output = cli('record', LS, 'idle', '--listener', 'cabin', '--out', self.folder)
-        self.assertEqual(status, 1)
-        self.assertRegex(output, r'no `cabin` listener position: \S+_cabin\.wav')
-        self.assertTrue(earlier.exists())
+        for name in (LS.stem, f'{LS.stem}_cabin'):
+            rate, audio = wavfile.read(recordings / name / 'blip.wav')
+            power, f = np.abs(np.fft.rfft(audio)) ** 2, np.fft.rfftfreq(len(audio), 1 / rate)
+            muffled[name] = 10 * np.log10(power[(f > 50) & (f < 160)].sum() / power[(f > 600) & (f < 1500)].sum())
+        self.assertGreater(muffled[f'{LS.stem}_cabin'], muffled[LS.stem] + 6)
 
 
 class Check(Case):

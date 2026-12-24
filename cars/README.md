@@ -7,9 +7,8 @@ engine scripts in one folder:
 cars/s197-mustang/
   README.md         specs with sources, estimates, measured results, open questions
   v6.mr             engine, vehicle and transmission, ending in `public node main`
-  v6_exhaust.py     generates the exhaust impulse responses
-  v6_exhaust.wav    its output, 16-bit mono 44.1 kHz, heard from outside
-  v6_exhaust_tailpipe.wav, v6_exhaust_cabin.wav    the same exhaust, heard from there
+  v6_exhaust.py     generates the exhaust impulse response
+  v6_exhaust.wav    its output, 16-bit mono 44.1 kHz
   scenarios/        optional: `.scn` files that suit only this car
 ```
 
@@ -59,11 +58,10 @@ reload it. To start the app with it, import it from `assets/main.mr` instead of 
 5. **Model the exhaust.** Copy `v6_exhaust.py` and change the dimensions to match the car.
    Cylinders that merge into one pipe share a response; separate tailpipes get their own.
    Read "Exhaust sound" in `docs/simulator-notes.md` before changing lengths or volumes.
-   Change the size of the cabin too, and the places of the driver and tailpipe.
 
 6. **Record** with `./sim record`, and check that 0-60 mph is near the real figure. The
    simulator has no driveline loss, so multiply the vehicle's mass by about 1.17. If the car
    has its own `scenarios/`, record those too, by path:
    `./sim record cars/<model>/<engine>.mr cars/<model>/scenarios/<name>.scn`.
-   Record the other listening positions as well, with `--listener tailpipe` and
-   `--listener cabin`. They go in folders of their own, such as `v6_cabin`.
+   `--listener cabin` records from the driver's seat instead, to a folder of its own. It works
+   for any car without preparation.

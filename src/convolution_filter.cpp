@@ -50,3 +50,8 @@ float ConvolutionFilter::f(float sample) {
 
     return result;
 }
+
+void ConvolutionFilter::skip(float sample) {
+    m_shiftRegister[m_shiftOffset] = sample;
+    m_shiftOffset = (m_shiftOffset - 1 + m_sampleCount) % m_sampleCount;
+}
