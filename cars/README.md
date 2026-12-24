@@ -1,0 +1,57 @@
+# Cars
+
+One folder per car model. Variants of the same car (V6, GT, model years) are separate
+engine scripts in one folder:
+
+```
+cars/s197-mustang/
+  README.md         specs with sources, estimates, measured results, open questions
+  v6.mr             engine, vehicle and transmission, ending in `public node main`
+  v6_exhaust.py     generates the exhaust impulse response
+  v6_exhaust.wav    its output, 16-bit mono 44.1 kHz
+```
+
+To open a car in the Windows app, import it from `assets/main.mr`:
+`import "../cars/s197-mustang/v6.mr"`.
+
+## Adding a car
+
+1. **Research.** Find bore, stroke, compression, rod length, piston compression height,
+   deck height, bank angle, crankpin layout, firing order and cylinder numbering, rated
+   torque and power with their rpm, redline, gear ratios, axle ratio, tyre size, weight,
+   and exhaust layout. Done when each has a source link or is marked as an estimate in the
+   car's README. Cam and port-flow figures are rarely published; they get fitted in step 3.
+   Several enthusiast sites refuse automated fetches, but search results still quote them.
+
+2. **Write the script.** Copy the nearest engine: `s197-mustang/v6.mr`, or a bundled one
+   for other layouts (`assets/engines/atg-video-2/` has I6, 60 and 90 degree V6s, V8, V10
+   and V12). `chamber_volume` = swept volume / (compression - 1) - deck clearance volume.
+   Done when `./sim info` prints the real displacement, compression and redline.
+
+3. **Fit the curve** with `./sim tune` at the rated torque and power speeds. Done when both
+   are within 3% of the rating. Effect of each lever on the Mustang V6:
+
+   | Change | at 3500 rpm | at 5300 rpm |
+   | --- | --- | --- |
+   | `max_burning_efficiency` 0.80 to 0.95 | +24% | +29% |
+   | `timing+8` | +15% | +17% |
+   | `flow*1.1` | +2% | +12% |
+   | `runner_flow_rate` 190 to 300 | +5% | +17% |
+   | `friction_torque` -8 lb-ft | +3% | +4% |
+   | `intake_flow_rate` +50% | +2% | +5% |
+   | Exhaust flow rates +50% | +1% | +2% |
+   | Cam duration +13 deg | -2% | +1% |
+
+   So set the overall level with efficiency and the top end with head and runner flow.
+   Leave `turbulence_to_flame_speed_ratio` at its default: raising it by about 40% added
+   nearly 60% torque.
+
+4. **Set the idle** with `idle_throttle_plate_position`. On the Mustang, 0.995 idles at
+   740 rpm, 0.993 at 1050 and 0.990 at 1340.
+
+5. **Model the exhaust.** Copy `v6_exhaust.py` and change the dimensions to match the car.
+   Cylinders that merge into one pipe share a response; separate tailpipes get their own.
+   Read "Exhaust sound" in `docs/simulator-notes.md` before changing lengths or volumes.
+
+6. **Record** with `./sim record`, and check that 0-60 mph is near the real figure. The
+   simulator has no driveline loss, so multiply the vehicle's mass by about 1.17.
