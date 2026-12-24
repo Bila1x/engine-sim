@@ -3,6 +3,7 @@
 #include "../include/utilities.h"
 #include "../include/delta.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 
@@ -96,9 +97,10 @@ void Synthesizer::initializeImpulseResponse(
         }
     }
 
-    const unsigned int sampleCount = std::min(10000U, clippedLength);
+    // The filter needs at least one sample, even if the response is silent
+    const unsigned int sampleCount = std::clamp(clippedLength, 1U, 10000U);
     m_filters[index].convolution.initialize(sampleCount);
-    for (unsigned int i = 0; i < sampleCount; ++i) {
+    for (unsigned int i = 0; i < std::min(sampleCount, samples); ++i) {
         m_filters[index].convolution.getImpulseResponse()[i] =
             volume * impulseResponse[i] / INT16_MAX;
     }
@@ -111,7 +113,13 @@ void Synthesizer::startAudioRenderingThread() {
 
 void Synthesizer::endAudioRenderingThread() {
     if (m_thread != nullptr) {
-        m_run = false;
+        {
+            // Without the lock, the thread could check m_run just before this and then
+            // wait for a notification that has already been sent
+            std::lock_guard<std::mutex> lock(m_lock0);
+            m_run = false;
+        }
+
         endInputBlock();
 
         m_thread->join();
@@ -196,7 +204,7 @@ void Synthesizer::writeInput(const double *data) {
 }
 
 void Synthesizer::endInputBlock() {
-    std::unique_lock<std::mutex> lk(m_inputLock); 
+    std::unique_lock<std::mutex> lk(m_lock0);
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.removeBeginning(m_inputSamplesRead);

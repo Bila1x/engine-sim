@@ -12,6 +12,7 @@
 #include "../../include/vehicle.h"
 #include "../../scripting/include/compiler.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

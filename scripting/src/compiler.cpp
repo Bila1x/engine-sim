@@ -60,6 +60,9 @@ bool es_script::Compiler::compile(const piranha::IrPath &path, std::ostream &log
 }
 
 es_script::Compiler::Output es_script::Compiler::execute() {
+    // Whatever the previous script set may have been deleted since
+    *output() = Output();
+
     const bool result = m_program.execute();
 
     if (!result) {

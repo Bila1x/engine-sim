@@ -1,7 +1,7 @@
 # Headless (no GUI, no audio device) build of the simulator, for Linux.
-# Standalone on purpose: the root CMakeLists.txt needs DirectX and Discord.
+# Standalone on purpose: the root CMakeLists.txt needs SDL2 and OpenGL.
 cmake_minimum_required(VERSION 3.16)
-set(CMAKE_CXX_COMPILER clang++) # GCC rejects some of the MSVC-only C++ in piranha
+set(CMAKE_CXX_COMPILER clang++) # GCC works too, but the documented results were measured with this
 project(engine-sim-headless CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -18,14 +18,11 @@ find_package(BISON REQUIRED)
 find_package(Boost REQUIRED COMPONENTS filesystem)
 find_package(Threads REQUIRED)
 
-# The sources target MSVC, whose standard headers include each other more freely.
-add_compile_options(-fms-extensions -w
-    "SHELL:-include cstring" "SHELL:-include cmath" "SHELL:-include cassert" "SHELL:-include algorithm")
+add_compile_options(-w)
 
 # --- 2D rigid body solver
 file(GLOB SCS_SOURCES "${SUBMODULES}/simple-2d-constraint-solver/src/*.cpp")
 add_library(scs STATIC ${SCS_SOURCES})
-target_compile_options(scs PUBLIC "SHELL:-include ${SUBMODULES}/simple-2d-constraint-solver/include/matrix.h")
 
 # --- Piranha (the .mr language)
 flex_target(lexer "${SUBMODULES}/piranha/flex-bison/scanner.l"
@@ -79,14 +76,11 @@ target_link_libraries(engine-sim-core PUBLIC scs piranha Threads::Threads)
 add_executable(engine-sim-headless main.cpp)
 target_link_libraries(engine-sim-headless engine-sim-core)
 target_compile_definitions(engine-sim-headless PRIVATE REPOSITORY_ROOT="${ROOT}")
-# units.h and constants.h define `extern constexpr` values in headers. MSVC folds
-# the identical copies; ask the linker to do the same.
-target_link_options(engine-sim-headless PRIVATE -Wl,-z,muldefs)
 
 # --- The project's unit tests
 find_package(GTest REQUIRED)
 file(GLOB TEST_SOURCES "${ROOT}/test/*.cpp")
 add_executable(engine-sim-tests ${TEST_SOURCES} "${SUBMODULES}/csv-io/src/csv_data.cpp")
-target_compile_definitions(engine-sim-tests PRIVATE PROJECT_NAMESPACE=atg_csv)
+target_compile_definitions(engine-sim-tests PRIVATE
+    PROJECT_NAMESPACE=atg_csv ENGINE_SIM_TEST_ROOT="${ROOT}")
 target_link_libraries(engine-sim-tests engine-sim-core GTest::gtest_main)
-target_link_options(engine-sim-tests PRIVATE -Wl,-z,muldefs)

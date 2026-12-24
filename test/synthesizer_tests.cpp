@@ -188,3 +188,35 @@ TEST(SynthesizerTests, SynthesizerSystemTest) {
 
     delete[] output;
 }
+
+TEST(SynthesizerTests, SilentImpulseResponseRendersSilence) {
+    Synthesizer synth;
+    setupStandardSynthesizer(synth);
+
+    const int16_t silence[] = { 0, 0, 0 };
+    const double input[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+    for (int i = 0; i < 8; ++i) synth.initializeImpulseResponse(silence, 3, 1.0f, i);
+
+    int16_t discarded[512 * 16];
+    synth.readAudioOutput(512 * 16, discarded);
+    for (int i = 0; i < 16; ++i) synth.writeInput(input);
+    synth.endInputBlock();
+    synth.renderAudio();
+
+    int16_t output[4] = { 1, 1, 1, 1 };
+    EXPECT_EQ(synth.readAudioOutput(4, output), 4);
+    for (int16_t sample : output) EXPECT_EQ(sample, 0);
+
+    synth.destroy();
+}
+
+// Hangs if the rendering thread can miss the notification to stop
+TEST(SynthesizerTests, RenderingThreadAlwaysStops) {
+    Synthesizer synth;
+    setupStandardSynthesizer(synth);
+    for (int i = 0; i < 20000; ++i) {
+        synth.startAudioRenderingThread();
+        synth.endAudioRenderingThread();
+    }
+    synth.destroy();
+}
