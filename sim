@@ -7,13 +7,20 @@ cd "$root"
 
 # delta-studio (800 MB) and direct-to-video are only needed by the Windows app
 for module in csv-io piranha simple-2d-constraint-solver; do
-    [ -e "dependencies/submodules/$module/CMakeLists.txt" ] ||
-        git submodule update --init "dependencies/submodules/$module"
+    path=dependencies/submodules/$module
+    [ -e "$path/CMakeLists.txt" ] || git submodule update --init "$path"
+    case $(git submodule status "$path" 2>/dev/null) in +*)
+        echo "warning: $path isn't at the commit recorded here, so results may differ;" \
+            "\`git submodule update $path\` restores it" >&2 ;;
+    esac
 done
 
 # Tagged by content, so editing the Containerfile rebuilds the image
 image=localhost/engine-sim-headless:$(sha256sum tools/headless/Containerfile | cut -c1-12)
 podman image exists "$image" || podman build -t "$image" tools/headless
 
-exec podman run --rm --init --network=none --security-opt label=disable \
+# Only `exec` reads input: any other command would eat that of a shell loop around it
+[ "${1-}" = exec ] && input=-i || input=
+
+exec podman run --rm --init $input --network=none --security-opt label=disable \
     -v "$root:/work" -w /work "$image" python3 tools/headless/sim.py "$@"

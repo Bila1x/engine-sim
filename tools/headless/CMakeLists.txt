@@ -61,9 +61,15 @@ endforeach ()
 
 file(GLOB SCRIPT_SOURCES "${ROOT}/scripting/src/*.cpp")
 add_library(engine-sim-core STATIC ${CORE_SOURCES} ${SCRIPT_SOURCES})
-# Lets the compiler vectorize the convolution, which dominates audio rendering
+# Lets the compiler vectorize the convolution, which dominates audio rendering. This
+# runs before every build, so a build folder moved to another machine adapts to it.
+set(CONVOLUTION_OPTIONS -O3 -ffast-math)
+file(STRINGS /proc/cpuinfo CPU_FLAGS REGEX "^flags" LIMIT_COUNT 1)
+if ("${CPU_FLAGS} " MATCHES " avx2 " AND "${CPU_FLAGS} " MATCHES " fma ")
+    list(APPEND CONVOLUTION_OPTIONS -mavx2 -mfma)
+endif ()
 set_source_files_properties("${ROOT}/src/convolution_filter.cpp"
-    PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-mavx2;-mfma")
+    PROPERTIES COMPILE_OPTIONS "${CONVOLUTION_OPTIONS}")
 target_include_directories(engine-sim-core BEFORE PUBLIC
     compat
     "${SUBMODULES}/simple-2d-constraint-solver/include"
