@@ -5,12 +5,13 @@
 
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 
 namespace {
 
-es_script::Compiler::Output run(const std::string &source) {
+es_script::Compiler::Output run(const std::string &source, std::string *problems = nullptr) {
     const std::string path = "compiler_test.mr";
     std::ofstream(path) << source;
 
@@ -22,12 +23,28 @@ es_script::Compiler::Output run(const std::string &source) {
     EXPECT_TRUE(compiled) << log.str();
 
     es_script::Compiler::Output output;
-    if (compiled) output = compiler.execute();
+    if (compiled) output = compiler.execute(log);
+    if (problems != nullptr) *problems = log.str();
 
     compiler.destroy();
     std::remove(path.c_str());
 
     return output;
+}
+
+// The problems logged for the Mustang without this part of its script. Its engine must not be built.
+std::string problemsWithout(const std::string &part) {
+    std::ifstream file(ENGINE_SIM_TEST_ROOT "/cars/s197-mustang/v6.mr");
+    std::string source{ std::istreambuf_iterator<char>(file), {} };
+
+    const size_t at = source.find(part);
+    EXPECT_NE(at, std::string::npos) << part;
+    if (at != std::string::npos) source.erase(at, part.size());
+
+    std::string problems;
+    EXPECT_EQ(run(source + "\nmain()\n", &problems).engine, nullptr);
+
+    return problems;
 }
 
 } /* namespace */
@@ -55,4 +72,49 @@ TEST(CompilerTests, MainScriptRunsTheCar) {
     const auto bundled = run(CarList::mainScript(ENGINE_SIM_TEST_ROOT "/assets/engines/atg-video-2/07_gm_ls.mr"));
     ASSERT_NE(bundled.engine, nullptr);
     EXPECT_NE(bundled.engine->getName(), mustang.engine->getName());
+}
+
+// The app keeps the current engine if a script sets none. Building an incomplete one used to crash it.
+TEST(CompilerTests, NamesAMissingCrankshaft) {
+    EXPECT_NE(problemsWithout("engine.add_crankshaft(c0)").find("`add_crankshaft`"), std::string::npos);
+}
+
+TEST(CompilerTests, NamesAMissingIgnitionModule) {
+    EXPECT_NE(
+        problemsWithout("engine.add_ignition_module(ignition_module)").find("`add_ignition_module`"),
+        std::string::npos);
+}
+
+TEST(CompilerTests, NamesMissingCylinderBanks) {
+    EXPECT_NE(
+        problemsWithout(
+            "    engine\n"
+            "        .add_cylinder_bank(bank_r)\n"
+            "        .add_cylinder_bank(bank_l)\n").find("`add_cylinder_bank`"),
+        std::string::npos);
+}
+
+// The ignition still fires the cylinders of the bank that was left out
+TEST(CompilerTests, NamesOneMissingCylinderBank) {
+    EXPECT_NE(
+        problemsWithout("        .add_cylinder_bank(bank_l)\n").find("`add_cylinder_bank`"),
+        std::string::npos);
+}
+
+TEST(CompilerTests, NamesTheBankWithoutACylinderHead) {
+    const std::string problems = problemsWithout(
+        "        .set_cylinder_head(\n"
+        "            cologne_sohc_head(\n"
+        "                intake_camshaft: camshafts.intake_cam_l,\n"
+        "                exhaust_camshaft: camshafts.exhaust_cam_l,\n"
+        "                flip_display: false)\n"
+        "        )\n");
+    EXPECT_NE(problems.find("`set_cylinder_head` for cylinder bank 2 of 2"), std::string::npos) << problems;
+}
+
+TEST(CompilerTests, NamesTheCylinderWithoutARodJournal) {
+    const std::string problems = problemsWithout("        .add_rod_journal(rj6)\n");
+    EXPECT_NE(
+        problems.find("`add_rod_journal` for cylinder 3 of cylinder bank 2 of 2"),
+        std::string::npos) << problems;
 }

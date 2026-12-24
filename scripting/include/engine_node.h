@@ -12,8 +12,11 @@
 
 #include "engine_sim.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
+#include <string>
+#include <vector>
 
 namespace es_script {
 
@@ -21,6 +24,45 @@ namespace es_script {
     public:
         EngineNode() { /* void */ }
         virtual ~EngineNode() { /* void */ }
+
+        // The calls that the script lacks for a complete engine, or an empty string.
+        // buildEngine() and the simulator crash without them.
+        std::string findMissingCalls() const {
+            std::vector<std::string> missing;
+            if (m_crankshafts.empty()) missing.push_back("`add_crankshaft`");
+            if (m_ignitionModule == nullptr) missing.push_back("`add_ignition_module`");
+
+            if (m_cylinderBanks.empty()) missing.push_back("`add_cylinder_bank`");
+            else if (m_ignitionModule != nullptr && !hasEveryBankOf(*m_ignitionModule)) {
+                missing.push_back("`add_cylinder_bank` for a bank that the ignition module fires");
+            }
+
+            const int bankCount = (int)m_cylinderBanks.size();
+            for (int i = 0; i < bankCount; ++i) {
+                const CylinderBankNode *bank = m_cylinderBanks[i];
+                const std::string bankName =
+                    "cylinder bank " + std::to_string(i + 1) + " of " + std::to_string(bankCount);
+                if (bank->getCylinderHead() == nullptr) {
+                    missing.push_back("`set_cylinder_head` for " + bankName);
+                }
+
+                // Without a crankshaft, that is the problem to report
+                const int n = m_crankshafts.empty() ? 0 : bank->getCylinderCount();
+                for (int j = 0; j < n; ++j) {
+                    if (!isAttached(*bank->getCylinder(j).rodJournal)) {
+                        missing.push_back(
+                            "`add_rod_journal` for cylinder " + std::to_string(j + 1) + " of " + bankName);
+                    }
+                }
+            }
+
+            std::string calls;
+            for (const std::string &call : missing) {
+                calls += (calls.empty() ? "" : ", ") + call;
+            }
+
+            return calls;
+        }
 
         void buildEngine(Engine *engine) {
             int cylinderCount = 0;
@@ -150,6 +192,27 @@ namespace es_script {
         }
 
     protected:
+        bool hasEveryBankOf(const IgnitionModuleNode &ignitionModule) const {
+            for (const IgnitionModuleNode::Post &post : ignitionModule.getPosts()) {
+                for (const IgnitionWireNode::Connection &connection : post.wire->getConnections()) {
+                    if (std::find(m_cylinderBanks.begin(), m_cylinderBanks.end(), connection.first)
+                        == m_cylinderBanks.end())
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // To one of this engine's crankshafts, or to a master rod
+        bool isAttached(const RodJournalNode &journal) const {
+            return journal.getRod() != nullptr
+                || std::find(m_crankshafts.begin(), m_crankshafts.end(), journal.getCrankshaft())
+                    != m_crankshafts.end();
+        }
+
         virtual void registerInputs() {
             addInput("name", &m_parameters.name);
             addInput("starter_torque", &m_parameters.starterTorque);

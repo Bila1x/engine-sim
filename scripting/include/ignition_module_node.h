@@ -51,6 +51,8 @@ namespace es_script {
             m_posts.push_back({ wire, angle });
         }
 
+        const std::vector<Post> &getPosts() const { return m_posts; }
+
     protected:
         virtual void registerInputs() {
             addInput("timing_curve", &m_timingCurve);

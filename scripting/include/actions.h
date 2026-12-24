@@ -32,6 +32,12 @@ namespace es_script {
         virtual void _evaluate() {
             EngineNode *engineNode = getObject<EngineNode>(m_engineInput);
 
+            const std::string missing = engineNode->findMissingCalls();
+            if (!missing.empty()) {
+                throwError("the engine is incomplete: the script never calls " + missing);
+                return;
+            }
+
             Engine *engine = new Engine;
             engineNode->buildEngine(engine);
             Compiler::output()->engine = engine;

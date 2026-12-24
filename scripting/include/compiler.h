@@ -33,7 +33,7 @@ namespace es_script {
 
         void initialize(const std::vector<piranha::IrPath> &searchPaths);
         bool compile(const piranha::IrPath &path, std::ostream &logs);
-        Output execute();
+        Output execute(std::ostream &logs);
         void destroy();
 
     private:
