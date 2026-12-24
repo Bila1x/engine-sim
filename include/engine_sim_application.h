@@ -89,7 +89,7 @@ class EngineSimApplication {
         ApplicationSettings* getAppSettings() { return &m_applicationSettings; }
 
     protected:
-        void loadScript();
+        bool loadScript();
         void processEngineInput();
         void renderScene();
 
@@ -107,6 +107,7 @@ class EngineSimApplication {
         virtual void initialize();
         virtual void process(float dt);
         virtual void render();
+        void silenceAudio(SampleOffset offset, SampleOffset samples);
 
         float m_displayAngle;
         float m_displayHeight;
