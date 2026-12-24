@@ -115,6 +115,21 @@ std::vector<int16_t> readWav(const std::string &path) {
     fail(path + " has no audio data");
 }
 
+// The response for another listening position lies beside the usual one: `v6_exhaust_cabin.wav`
+// next to `v6_exhaust.wav`.
+std::string responseFile(const std::string &usual, const std::string &listener) {
+    if (listener.empty()) return usual;
+    const fs::path path(usual);
+    const fs::path file = path.parent_path()
+        / (path.stem().string() + "_" + listener + path.extension().string());
+    if (!fs::is_regular_file(file)) {
+        fail("this engine has no `" + listener + "` listener position: "
+            + fs::relative(file).string() + " doesn't exist");
+    }
+
+    return file.string();
+}
+
 void writeWav(const std::string &path, const std::vector<int16_t> &samples) {
     std::ofstream file(path, std::ios::binary);
     const auto put = [&](uint32_t v, int bytes) {
@@ -157,7 +172,7 @@ public:
     // The engine's `main` node is run through a generated wrapper, so any engine
     // file works without editing assets/main.mr.
     // Without `audio`, the (slow) impulse response is replaced by a single sample.
-    Session(const std::string &enginePath, bool audio) {
+    Session(const std::string &enginePath, bool audio, const std::string &listener) {
         if (!fs::is_regular_file(enginePath)) {
             fail("no such engine: " + enginePath
                 + " (paths are relative to the repository root and must be inside it)");
@@ -211,8 +226,9 @@ public:
 
         for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
             ImpulseResponse *ir = m_engine->getExhaustSystem(i)->getImpulseResponse();
+            const std::string file = responseFile(ir->getFilename(), listener);
             const std::vector<int16_t> samples =
-                audio ? readWav(ir->getFilename()) : std::vector<int16_t>{INT16_MAX};
+                audio ? readWav(file) : std::vector<int16_t>{INT16_MAX};
             synth.initializeImpulseResponse(
                 samples.data(), unsigned(samples.size()), float(ir->getVolume()), i);
         }
@@ -663,13 +679,14 @@ const char *Usage =
     "  --wav FILE            write the audio\n"
     "  --csv FILE            write telemetry\n"
     "  --compress RATIO      level compression; 1 = none (default 3)\n"
+    "  --listener NAME       hear it through NAME's impulse responses, such as X_NAME.wav for X.wav\n"
     "  --idle RPM            speed held by the idle controller (default 12% of redline)\n"
     "With no --dyno or --scenario, prints the engine's basic figures.\n";
 
 } // namespace
 
 int main(int argc, char **argv) {
-    std::string engine, scenario, wav, csv;
+    std::string engine, scenario, wav, csv, listener;
     double dyno[3] = {0, 0, 0};
     double ratio = 3, idle = 0;
 
@@ -684,6 +701,7 @@ int main(int argc, char **argv) {
             if (arg == "--scenario") scenario = next();
             else if (arg == "--wav") wav = next();
             else if (arg == "--csv") csv = next();
+            else if (arg == "--listener") listener = next();
             else if (arg == "--compress") ratio = std::stod(next());
             else if (arg == "--idle") idle = std::stod(next());
             else if (arg == "--dyno") for (double &v : dyno) v = std::stod(next());
@@ -694,7 +712,7 @@ int main(int argc, char **argv) {
         if (engine.empty()) fail(Usage);
 
         std::optional<CrashMessage> crashMessage(engine);
-        Session session(engine, !wav.empty());
+        Session session(engine, !wav.empty(), listener);
         printInfo(session);
         crashMessage.reset();
         if (scenario.empty() && dyno[2] <= 0) return 0;

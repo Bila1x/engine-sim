@@ -24,6 +24,10 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
 - **An impulse response's `volume`** sets the balance between exhaust systems that use
   different responses. Where they all share one, it only matters in the app: the runner
   normalises the level.
+- **Listening positions are impulse responses.** `./sim record --listener cabin` loads
+  `X_cabin.wav` wherever the script names `X.wav`. The app has no such switch: name the file
+  in the script instead. Only the exhaust is modelled, so the cabin has no engine or intake
+  noise, and since the runner normalises the level, being further away isn't quieter.
 - Measure engine orders in the crank-angle domain, as `./sim record` does for `dyno_pull`.
   A plain FFT smears them while the revs change.
 

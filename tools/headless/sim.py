@@ -79,9 +79,9 @@ def run(*arguments):
     return result.stdout
 
 
-def describe(engine):
+def describe(engine, *arguments):
     """Prints the engine's basic figures and returns its redline."""
-    text = run(engine).strip()
+    text = run(engine, *arguments).strip()
     print(text)
     return float(re.search(r'redline (\d+)', text)[1])
 
@@ -208,7 +208,9 @@ def finish(problems):
 
 def record(options):
     engine = Path(options.engine)
-    out = Path(options.out or Path('workspace/recordings', engine.parent.name, engine.stem))
+    listener = [] if options.listener == 'outside' else ['--listener', options.listener]
+    name = '_'.join([engine.stem, *listener[1:]])
+    out = Path(options.out or Path('workspace/recordings', engine.parent.name, name))
     if not out.resolve().is_relative_to(Path.cwd()):
         sys.exit(f"can't record to {out} {PATHS}")
     scenarios = [Path(s) if s.endswith('.scn') else SCENARIOS / f'{s}.scn' for s in options.scenarios]
@@ -221,14 +223,14 @@ def record(options):
         sys.exit('two of these scenarios have the same name, so they would overwrite each other: '
                  + ', '.join(map(str, scenarios)))
 
-    describe(engine)
+    describe(engine, *listener)
     out.mkdir(parents=True, exist_ok=True)
     for old in ['spectrograms.png', *(f'{name}{suffix}' for name in names for suffix in ('.wav', '.csv'))]:
         (out / old).unlink(missing_ok=True)
 
     def render(scenario):
         base = out / scenario.stem
-        extra = ['--compress', options.compress] + (['--idle', options.idle] if options.idle else [])
+        extra = ['--compress', options.compress, *listener] + (['--idle', options.idle] if options.idle else [])
         return simulate(engine, '--scenario', scenario, '--wav', f'{base}.wav', '--csv', f'{base}.csv', *extra)
 
     with ThreadPoolExecutor(JOBS) as pool:
@@ -457,7 +459,9 @@ def main():
     command = add('record', record, 'render scenarios to WAV and CSV, then check them')
     command.add_argument('engine')
     command.add_argument('scenarios', nargs='*', help='names or .scn files (default: every stock scenario)')
-    command.add_argument('--out', help='default: workspace/recordings/CAR/ENGINE')
+    command.add_argument('--out', help='default: workspace/recordings/CAR/ENGINE, or ENGINE_LISTENER if not outside')
+    command.add_argument('--listener', choices=('outside', 'tailpipe', 'cabin'), default='outside',
+                         help='where to listen from, if the car has responses for it (default outside)')
     command.add_argument('--compress', type=float, default=3, help='level compression; 1 = none (default 3)')
     command.add_argument('--idle', type=float, help='idle controller speed (default 12%% of redline)')
 
