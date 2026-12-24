@@ -87,7 +87,8 @@ cmake --build build/app --target engine-sim-app -j$(nproc)
 
 - The app opens `assets/main.mr`, or `~/.local/share/engine-sim/assets/main.mr` if that exists. To drive
   the Mustang, replace the `engines/` import there with `import "../cars/s197-mustang/v6.mr"` (or its full path, in your own copy).
-- Script errors are printed and saved to `~/.local/state/engine-sim/error_log.log`. Fix the script and press Enter to reload it.
+- Script errors are printed and saved to `~/.local/state/engine-sim/error_log.log`. They close the app if it
+  is just starting; while it runs, it keeps the current engine, so fix the script and press Enter to reload it.
 - Hold some throttle (`W`) while starting: the app has no idle control, so engines tend to stall without it.
 - If the sound breaks up, look at `RT/DT`: near 100 or above, the computer can't simulate in real time. Laptop
   power-saving modes are a common cause.

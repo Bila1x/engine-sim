@@ -175,7 +175,7 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
     settings.WindowHeight = 1080;
 
     if (m_engine.CreateGameWindow(settings) != ysError::None) {
-        fprintf(stderr, "Can't create the window\n");
+        fprintf(stderr, "Can't create the window, or load the shaders in %s\n", shaderPath.c_str());
         exit(EXIT_FAILURE);
     }
 
@@ -572,12 +572,14 @@ void EngineSimApplication::loadEngine(
         ysAudioWaveFile waveFile;
         const bool loaded =
             waveFile.OpenFile(response->getFilename().c_str()) == ysAudioFile::Error::None
+            && waveFile.GetAudioParameters()->m_bitsPerSample == 16
+            && waveFile.GetAudioParameters()->m_channelCount == 1
             && waveFile.InitializeInternalBuffer(waveFile.GetSampleCount()) == ysAudioFile::Error::None
             && waveFile.FillBuffer(0) == ysAudioFile::Error::None;
         waveFile.CloseFile();
 
         if (!loaded) {
-            fprintf(stderr, "Can't read impulse response %s, so its exhaust is unfiltered\n",
+            fprintf(stderr, "Can't use impulse response %s, so its exhaust is unfiltered: it must be a 16-bit mono WAV\n",
                 response->getFilename().c_str());
         }
 
@@ -726,7 +728,6 @@ bool EngineSimApplication::loadScript() {
             continue;
         }
 
-        const auto outputLogPath = m_outputPath.Append("error_log.log").ToString();
         std::ostringstream outputLog;
 
         es_script::Compiler compiler;
@@ -743,17 +744,21 @@ bool EngineSimApplication::loadScript() {
 
         compiler.destroy();
 
-        std::ofstream(outputLogPath, std::ios::out) << outputLog.str();
         problem = compiled
             ? script.toString() + " doesn't set an engine"
-            : script.toString() + " doesn't compile (also in " + outputLogPath + "):\n" + outputLog.str();
+            : script.toString() + " doesn't compile:\n" + outputLog.str();
 
         // Don't try any other scripts or we'd nuke the error log
         break;
     }
 
+    // Emptied if all went well
+    const auto outputLogPath = m_outputPath.Append("error_log.log").ToString();
+    std::ofstream outputLogFile(outputLogPath, std::ios::out);
+
     if (engine == nullptr) {
-        fprintf(stderr, "%s\n", problem.c_str());
+        outputLogFile << problem << "\n";
+        fprintf(stderr, "%s\nThis is also in %s\n", problem.c_str(), outputLogPath.c_str());
         if (m_infoCluster != nullptr) m_infoCluster->setLogMessage("SCRIPT ERROR, SEE error_log.log");
 
         // Keep the current engine, if there is one
