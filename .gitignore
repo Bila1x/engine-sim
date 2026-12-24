@@ -11,5 +11,8 @@ compile_commands.json
 # Blender temporary files
 *.blend1
 
+# Python bytecode
+__pycache__/
+
 # Temporary engine variants written by `./sim tune`
 .tune-*.mr

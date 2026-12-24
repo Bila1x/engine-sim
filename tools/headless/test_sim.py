@@ -1,0 +1,268 @@
+"""Tests of the command line and the runner; `./sim test` runs them."""
+import contextlib
+import fcntl
+import io
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+from scipy.io import wavfile
+
+import sim
+
+MUSTANG = Path('cars/s197-mustang/v6.mr')
+LS = Path('assets/engines/atg-video-2/07_gm_ls.mr')
+
+
+def cli(*arguments):
+    """Exit status and output of a ./sim command, using the programs already built."""
+    output = io.StringIO()
+    with mock.patch.object(sys, 'argv', ['./sim', *map(str, arguments)]), mock.patch.object(sim, 'build'), \
+            contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+        try:
+            sim.main()
+            status = 0
+        except SystemExit as end:
+            status = end.code or 0
+            if isinstance(status, str):
+                print(status)
+                status = 1
+    return status, output.getvalue()
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir='build')
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def write(self, name, text):
+        path = self.folder / name
+        path.write_text(text)
+        return path
+
+    def play(self, commands, engine=MUSTANG, name='test'):
+        """Runs a scenario without audio, which is much faster."""
+        scenario = self.write(f'{name}.scn', commands.replace('; ', '\n'))
+        result = sim.simulate(engine, '--scenario', scenario, '--csv', self.folder / f'{name}.csv')
+        return result.returncode, result.stderr
+
+    def telemetry(self):
+        return np.genfromtxt(self.folder / 'test.csv', delimiter=',', names=True)
+
+
+class Record(Case):
+    def test_killed_renderer(self):
+        runner = self.write('runner', '#!/bin/sh\n[ $# = 1 ] || kill -KILL $$\necho "X: redline 6000 rpm"\n')
+        runner.chmod(0o755)
+        stale = [self.write(name, 'from an earlier run') for name in ('idle.wav', 'idle.csv', 'spectrograms.png')]
+        with mock.patch.object(sim, 'RUNNER', runner.absolute()):
+            status, output = cli('record', MUSTANG, 'idle', '--out', self.folder)
+        self.assertEqual(status, 1)
+        self.assertIn('PROBLEM idle: the runner was killed by SIGKILL', output)
+        self.assertEqual(output.splitlines()[-1], '1 problem(s)')
+        self.assertFalse(any(path.exists() for path in stale))
+
+    def test_total_includes_the_runners_problems(self):
+        scenario = self.write('typo.scn', 'start\nwait 5s\n')
+        status, output = cli('record', MUSTANG, scenario, '--out', self.folder)
+        self.assertEqual(status, 1)
+        self.assertIn('typo.scn:2: expected a number, not `5s`', output)
+        self.assertEqual(output.splitlines()[-1], '1 problem(s)')
+
+    def test_refuses_what_it_cannot_save(self):
+        other = self.write('idle.scn', 'start\n')
+        for arguments, message in ((['--out', '/tmp/x'], "can't record to /tmp/x"),
+                                   (['nosuch'], 'no such scenario'),
+                                   (['idle', other], 'the same name')):
+            status, output = cli('record', MUSTANG, *arguments)
+            self.assertEqual(status, 1)
+            self.assertIn(message, output)
+
+
+class Check(Case):
+    """Damages a clean recording in ways that the checks must notice."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory(dir='build')
+        cls.addClassCleanup(folder.cleanup)
+        cls.clean = Path(folder.name)
+        scenario = cls.clean / 'drive.scn'
+        scenario.write_text('start\nwait 1\nrecord\nwait 1.3\nthrottle 0.4 0.2\nwait 1.2\nthrottle 0 0.2\n'
+                            'wait 2\nignition off\nwait 2\n')
+        # Uncompressed, idle is almost as quiet as a dead engine
+        cls.recorded = cli('record', MUSTANG, scenario, '--out', cls.clean, '--compress', 1)
+
+    def setUp(self):
+        super().setUp()
+        self.rate, self.audio = wavfile.read(self.clean / 'drive.wav')
+        self.audio = self.audio.copy()
+        self.csv = (self.clean / 'drive.csv').read_text()
+        self.at = int(2.4 * self.rate)  # Full throttle
+
+    def check(self):
+        wavfile.write(self.folder / 'drive.wav', self.rate, self.audio)
+        self.write('drive.csv', self.csv)
+        return cli('check', self.folder)
+
+    def assertProblem(self, text):
+        status, output = self.check()
+        self.assertEqual((status, output.splitlines()[-1]), (1, '1 problem(s)'), output)
+        self.assertRegex(output, f'PROBLEM: {text}')
+
+    def test_quiet_idle_and_shutdown_are_fine(self):
+        for status, output in (self.recorded, self.check()):
+            self.assertEqual((status, output.splitlines()[-1]), (0, 'no problems found'), output)
+
+    def test_spike(self):
+        self.audio[self.at] = np.clip(int(self.audio[self.at]) + 5000, -32768, 32767)
+        self.assertProblem('click at 2.(39|40) s')
+
+    def test_splice(self):
+        self.audio = np.delete(self.audio, slice(self.at, self.at + 1000))
+        self.assertProblem('click at 2.(39|40) s')
+
+    def test_gap(self):
+        self.audio[int(0.4 * self.rate):int(1.2 * self.rate)] = 0
+        self.assertProblem('silent from 0.4 to 1.2 s')
+
+    def test_dead_engine(self):
+        self.csv = '\n'.join(line[:-1] + '1' if line.endswith(',0') else line for line in self.csv.splitlines())
+        self.assertProblem('silent from')
+
+    def test_mismatched_telemetry(self):
+        self.csv = self.csv[:len(self.csv) // 2]
+        self.assertProblem('the telemetry is damaged')
+
+    def test_very_short(self):
+        self.audio = self.audio[:100]
+        self.assertProblem('0.00 s is too short to check')
+
+    def test_missing_files(self):
+        for path, message in ((self.folder / 'nosuch', 'no such folder'), (self.folder, 'no recordings in')):
+            status, output = cli('check', path)
+            self.assertEqual(status, 1)
+            self.assertIn(message, output)
+        self.check()
+        (self.folder / 'drive.csv').unlink()
+        status, output = cli('check', self.folder)
+        self.assertEqual((status, output.splitlines()[-1]), (1, '1 problem(s)'))
+        self.assertIn('there is no', output)
+
+
+class Tune(Case):
+    def test_edit(self):
+        for source, expected in (
+                ('input a: 7 * cc; // 9.7:1', 'input a: X; // 9.7:1'),
+                ('a:\n    b + c,\n    d: 1', 'a:\n    X,\n    d: 1'),
+                ('a: // why\n    b // how\n)', 'a: // why\n    X // how\n)'),
+                ('f(a: g(b, c; d), e: 1)', 'f(a: X, e: 1)'),
+                ('f(a: "x, y")\n// a: 1\nba: 1', 'f(a: X)\n// a: 1\nba: 1')):
+            self.assertEqual(sim.edit(source, 'a=X'), (expected, 1))
+
+    def test_real_engine(self):
+        status, output = cli('tune', MUSTANG, '--at', 3500, 'chamber_volume=70 * units.cc')
+        self.assertEqual(status, 0, output)
+        self.assertRegex(output, r'chamber_volume=70 \* units.cc +2\d\d/1\d\d')
+
+    def test_broken_variant(self):
+        status, output = cli('tune', MUSTANG, '--at', 3500, 'chamber_volume=70 * units.nosuch')
+        self.assertEqual(status, 1)
+        self.assertIn('variant "chamber_volume=70 * units.nosuch" failed', output)
+        self.assertRegex(output, r'\nv6\(\d+\): error .*\n +input chamber_volume: 70 \* units.nosuch;')
+        self.assertNotIn('.tune-', output)
+
+    def test_interrupted(self):
+        engine = self.write('v6.mr', MUSTANG.read_text())
+        process = subprocess.Popen([sys.executable, sim.__file__, 'tune', engine, 'flow*1.1'],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        while process.poll() is None and not list(self.folder.glob('.tune-*')):
+            time.sleep(0.01)
+        process.terminate()
+        self.assertNotIn('Traceback', process.communicate()[0])
+        self.assertEqual(process.returncode, 128 + signal.SIGTERM)
+        self.assertEqual(list(self.folder.glob('.tune-*')), [])
+
+
+class Runner(Case):
+    def test_survives_a_rebuild(self):
+        program, aside = sim.BUILD / sim.RUNNER.name, sim.BUILD / 'aside'
+        with open(sim.BUILD / '.lock', 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            program.rename(aside)
+            try:
+                self.assertEqual(cli('info', MUSTANG)[0], 0)
+            finally:
+                aside.rename(program)
+
+    def test_record_restarts_the_telemetry(self):
+        self.assertEqual(self.play('start; wait 3; record; wait 1'), (0, ''))
+        self.assertNotIn(b'\0', (self.folder / 'test.csv').read_bytes())
+        times = self.telemetry()['time_s']
+        self.assertAlmostEqual(times[0], 0, delta=0.05)
+        self.assertAlmostEqual(times[-1], 1, delta=0.05)
+        self.assertTrue((np.diff(times) > 0).all())
+
+    def test_typos(self):
+        typos = {
+            'throttle 30': '30 is outside 0 to 1',
+            'clutch -1': '-1 is outside 0 to 1',
+            'throttle 0.3 over 2 seconds': 'expected a number, not `over`',
+            'until rpm above 95 %': 'expected a number, not `%`',
+            'until rpm over 95%': 'expected `above` or `below`, not `over`',
+            'wait': 'a value is missing',
+            'wait nan': 'nan is outside',
+            'start now': 'unexpected `now`',
+            'gear 9': "doesn't have this gear",
+            'wiat 5': 'unknown command `wiat`'}
+        with ThreadPoolExecutor(sim.JOBS) as pool:
+            results = pool.map(lambda i, line: self.play(f'# comment; {line}', name=f'typo{i}'),
+                               *zip(*enumerate(typos)))
+            for (status, errors), (line, message) in zip(results, typos.items()):
+                with self.subTest(line):
+                    self.assertEqual(status, 1)
+                    self.assertRegex(errors, f'^error: .*scn:2: .*{message}')
+
+    def test_only_an_unintended_stop_is_a_stall(self):
+        self.assertEqual(self.play('start; ignition off; wait 1.5'), (0, ''))
+        self.assertIn('stalled', self.play('start; wait 0.5; gear 3; clutch 1; wait 0.5')[1])
+
+    def test_unstable_engine(self):
+        source, _ = sim.edit(MUSTANG.read_text(), 'moment_of_inertia=0.3 * units.kg * units.m * units.m')
+        self.assertIn('simulation became unstable', self.play('start; wait 1', self.write('v6.mr', source))[1])
+
+    def test_launch(self):
+        self.assertEqual(self.play('start; gear 1; launch 40%; throttle 1 0.5; until rpm above 95%', LS), (0, ''))
+        log = self.telemetry()
+        slipping = (log['clutch'] > 0) & (log['clutch'] < 1)
+        self.assertGreater(log['rpm'][slipping].min(), 0.39 * 6500)
+        self.assertGreater((log['clutch'] == 1).sum(), 20)
+
+    def test_incomplete_engine(self):
+        for part, call in (('add_ignition_module', r'engine\.add_ignition_module\(.*\)'),
+                           ('add_crankshaft', r'engine\.add_crankshaft\(.*\)'),
+                           ('add_cylinder_bank', r'engine\n( +\.add_cylinder_bank\(.*\)\n)+'),
+                           ('set_cylinder_head', r'\.set_cylinder_head\((.|\n)*?\)\n +\)')):
+            with self.subTest(part):
+                status, output = cli('info', self.write('v6.mr', re.sub(call, '', MUSTANG.read_text())))
+                self.assertEqual(status, 1)
+                self.assertIn(f'never calls `{part}`', output)
+
+
+class Arguments(Case):
+    def test_messages(self):
+        for arguments, status, message in (
+                (['dyno', MUSTANG, '--at', '3500,'], 2, 'invalid rpm_list value'),
+                (['exec'], 2, 'give a command'),
+                (['info', 'nosuch.mr'], 1, 'relative to the repository root')):
+            self.assertEqual(cli(*arguments)[0], status)
+            self.assertIn(message, cli(*arguments)[1])
