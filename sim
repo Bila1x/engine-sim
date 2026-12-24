@@ -1,0 +1,19 @@
+#!/bin/sh
+# Headless engine simulator. `./sim --help` lists the commands.
+# Everything runs in a container; paths are relative to the repository root.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+cd "$root"
+
+# delta-studio (800 MB) and direct-to-video are only needed by the Windows app
+for module in csv-io piranha simple-2d-constraint-solver; do
+    [ -e "dependencies/submodules/$module/CMakeLists.txt" ] ||
+        git submodule update --init "dependencies/submodules/$module"
+done
+
+# Tagged by content, so editing the Containerfile rebuilds the image
+image=localhost/engine-sim-headless:$(sha256sum tools/headless/Containerfile | cut -c1-12)
+podman image exists "$image" || podman build -t "$image" tools/headless
+
+exec podman run --rm --init --network=none --security-opt label=disable \
+    -v "$root:/work" -w /work "$image" python3 tools/headless/sim.py "$@"

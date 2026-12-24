@@ -1,0 +1,14 @@
+# Full-throttle pull held to a steady sweep from 25% to 100% of redline by the dyno
+start
+wait 2
+hold 25% 0.5
+throttle 0.3 0.3
+wait 1.5
+record
+throttle 1 0.3
+wait 0.5
+hold 100% 10
+wait 10.3
+throttle 0 0.2
+hold 25% 4
+wait 4

@@ -1,0 +1,9 @@
+# Unit tests that already failed upstream. `./sim test` reports anything else.
+# The formulas they check drifted from the expected values:
+FunctionTests.FunctionGaussianTest
+GasSystemTests.PressureEquilibriumMaxFlow
+GasSystemTests.PressureEquilibriumMaxFlowInfinite
+GasSystemTests.PressureEquilibriumMaxFlowInfiniteOverpressure
+# These crash because they never load an impulse response:
+SynthesizerTests.SynthesizerSystemTestSingleThread
+SynthesizerTests.SynthesizerSystemTest

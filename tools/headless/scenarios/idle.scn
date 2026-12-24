@@ -1,0 +1,4 @@
+# Cold crank, start and settle to idle
+wait 0.3
+start
+wait 12

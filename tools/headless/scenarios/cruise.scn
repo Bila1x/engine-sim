@@ -1,0 +1,29 @@
+# Relaxed driving: short-shifting up to 3rd, steady cruise, roll-on, coast down
+start
+wait 3
+record
+wait 1
+gear 1
+throttle 0.25 0.6
+until rpm above 25% 2
+clutch 1 1.6
+throttle 0.42 1.5
+until rpm above 50% 12
+clutch 0 0.12
+throttle 0 0.12
+wait 0.3
+gear 2
+clutch 1 0.35
+throttle 0.42 0.4
+until rpm above 50% 12
+clutch 0 0.12
+throttle 0 0.12
+wait 0.3
+gear 3
+clutch 1 0.35
+throttle 0.25 0.5
+wait 5
+throttle 0.8 0.5
+until rpm above 70% 12
+throttle 0 0.4
+wait 5

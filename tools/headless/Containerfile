@@ -1,0 +1,6 @@
+FROM registry.fedoraproject.org/fedora:43
+RUN dnf -y install --setopt=install_weak_deps=False \
+      clang cmake make flex bison boost-devel \
+      gtest-devel python3-numpy python3-scipy \
+    && dnf clean all
+WORKDIR /work

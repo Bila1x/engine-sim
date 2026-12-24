@@ -1,0 +1,32 @@
+# Hard launch and full-throttle pulls through 1st, 2nd and 3rd, then lift off
+start
+wait 3
+record
+wait 1
+gear 1
+throttle 0.4 0.4
+until rpm above 40% 2
+clutch 1 1.1
+throttle 1 0.9
+until rpm above 97% 12
+
+clutch 0 0.08
+throttle 0 0.08
+wait 0.22
+gear 2
+clutch 1 0.2
+throttle 1 0.2
+wait 0.6 # let the revs drop into the new gear
+until rpm above 97% 15
+
+clutch 0 0.08
+throttle 0 0.08
+wait 0.22
+gear 3
+clutch 1 0.2
+throttle 1 0.2
+wait 0.6 # let the revs drop into the new gear
+until rpm above 88% 15
+
+throttle 0 0.2
+wait 5

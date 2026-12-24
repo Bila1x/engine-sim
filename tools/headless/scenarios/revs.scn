@@ -1,0 +1,25 @@
+# Parked, in neutral: blips, a slow sweep, then the rev limiter
+start
+wait 3
+record
+wait 1.5
+throttle 0.45 0.12
+wait 0.35
+throttle 0 0.1
+wait 2.2
+throttle 0.45 0.12
+wait 0.3
+throttle 0 0.1
+wait 0.7
+throttle 0.6 0.12
+wait 0.4
+throttle 0 0.1
+wait 3
+throttle 0.30 4
+wait 5
+throttle 0 0.3
+wait 3
+throttle 1 0.15
+wait 2.2
+throttle 0 0.1
+wait 5
