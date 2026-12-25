@@ -23,12 +23,29 @@ beside a wrong bore and stroke (3.76 x 3.41 in), so it isn't beyond doubt either
 combustion efficiency, rotating masses, intake volumes, ignition timing, idle speed, vehicle
 weight and drag, and every length and volume in `v6_exhaust.py`.
 
-**Measured:** 242 lb-ft @ 3500 rpm, 209 hp @ 5300 rpm, 0-60 mph in 6.5 s. The 3rd engine
-order (the firing frequency) dominates at low revs; orders 1.5 and 4.5 rise to match it above
-4000 rpm because the Y-pipe legs differ in length. That imbalance is what makes a V6 raspy.
+**Measured:** 242 lb-ft @ 3500 rpm, 209 hp @ 5300 rpm, 0-60 mph in 6.8 s, idle at about 700 rpm.
 
-**Open:** nobody has compared it with the real car by ear yet, and no freely licensed
-recording of one turned up, from outside or from the cabin. About the cabin,
+**Compared with real cars:** two phone clips of parked 2005 V6s, both titled "stock exhaust" and
+filmed from behind, revving up to about 4000 rpm:
+[clip 1](https://www.youtube.com/watch?v=Oqm9AoAsF_A) and
+[clip 2](https://www.youtube.com/watch?v=BIQliX_zVco). Fitted to them:
+
+- In the simulation (`v6.mr`): the Y-pipe leg lengths, idle speed, combustion randomness and
+  rotating inertia. With the throttle shut the revs fall by 1500 rpm per second; the real cars
+  fell by 1300 to 1700, and the model by 3000 before its inertia was doubled. Real cars may owe
+  part of that to their throttle control, so the inertia may be too high.
+- As filters on top of the exhaust model (`v6_exhaust.py`): `fitted`, an equalizer curve, and
+  `smear`, which turns noise that chuffs with every firing into a steady rush. Neither stands for
+  a part of the car. The treble was fitted to clip 1 and then cut the error above 1 kHz on
+  clip 2 from 13-20 dB to 2-7 dB. A bass curve with more points hardly did better on either clip.
+
+While revving up, octaves are within 8 dB of either clip.
+
+**Open:** while revving up, 63 Hz is 8 dB too strong and order 1.5 is 14 dB below order 3 against
+23 in clip 1, but both match clip 2. When coasting down, order 1.5 and 63 Hz are 10 dB or more too
+weak against both. Nothing was compared above 4000 rpm, under load, in the desktop app or from the
+cabin. About the cabin,
 [Consumer Guide](https://consumerguide.com/used/2005-14-ford-mustang/) says that the V6
-"growls and booms unpleasantly as revs rise". To make it raspier, widen the difference between the two
-`exhaust_system` lengths; to make it brighter, raise the `leak` share in `v6_exhaust.py`.
+"growls and booms unpleasantly as revs rise". To make it rougher and boomier, widen the
+difference between the two `exhaust_system` lengths; to make it brighter, raise the upper points
+of `fitted`.

@@ -10,7 +10,11 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
 - **Differentiation is built in** (`hf_gain`), and it stands in for radiation from the
   tailpipe. An impulse response that includes radiation too comes out far too bright.
 - **`noise: 1.0`** multiplies the undifferentiated part of the signal by random noise, so
-  the tones you hear come almost entirely from the differentiated part.
+  the tones you hear come almost entirely from the differentiated part. Lowering
+  `hf_gain` lets more of that noise through, but it is only there while a pulse passes, so it
+  chuffs with every firing, and it is too loud at idle. For the steady rush of a real exhaust,
+  keep `hf_gain` at 0.01, raise the response around 1-2 kHz and smear it above 500 Hz, as
+  `cars/s197-mustang/v6_exhaust.py` does.
 - **Input is low-passed at 1.9 kHz**, so the response's shape above ~2 kHz hardly matters.
 - **Level falls with 1 / length^2**, length being the system's plus the cylinder's
   `primary_length`. That doesn't happen inside a pipe: compensate with `audio_volume`.
