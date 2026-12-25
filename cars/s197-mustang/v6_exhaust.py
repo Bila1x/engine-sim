@@ -80,12 +80,17 @@ muffled = response(chain(mid_pipe, muffler, tail_pipe), tube, tube, 680, 520)
 leak = response(chain(mid_pipe, pipe(0.53, tube, 600, 6), tail_pipe), tube, tube, 680, 520)
 h = 0.72 * muffled + 0.28 * leak / (1 + f / 900)
 
-h *= 1 / (1 + (f / 5000) ** 4) * (f / 18) ** 2 / (1 + (f / 18) ** 2)  # band-limit
+h *= 1 / (1 + (f / 14000) ** 4) * (f / 18) ** 2 / (1 + (f / 18) ** 2)  # band-limit
+
+# Correction in dB, checked against recordings of two real cars (see README.md). The dip at
+# 100 Hz takes out a boom that the estimated dimensions above produce and the real cars lack.
+fitted = {63: 0, 100: -8, 160: 0, 250: 0, 500: 2, 1000: 9.5, 2000: 9, 4000: 1.5, 8000: 6}
+h *= 10 ** (np.interp(np.log2(f), np.log2(list(fitted)), list(fitted.values())) / 20)
 ir = np.fft.irfft(h, N)
 
 # Drop the propagation delay, then add the ground bounce and faint outdoor scatter
 start = np.argmax(np.abs(ir) > 0.02 * np.abs(ir).max())
-ir = np.roll(ir, -max(0, start - 8))[:9000]
+ir = np.roll(ir, -max(0, start - 40))[:9000]
 out = ir.copy()
 bounce = int(0.0021 * RATE)
 out[bounce:] += 0.45 * ir[:-bounce]
@@ -95,6 +100,14 @@ scatter = np.convolve(scatter, np.hanning(24) / 12, 'same')
 scatter[:int(0.006 * RATE)] = 0
 scatter *= 0.10 / np.sqrt(np.sum(scatter ** 2))
 out += np.convolve(ir, scatter)[:len(out)]
+
+# The simulator makes gas noise only while a pulse passes, so it chuffs with every firing.
+# In the real car it is a steady rush. Above 500 Hz, smear it over the gaps between pulses.
+smear = np.random.default_rng(2).normal(size=10000) * np.exp(-np.arange(10000) / (0.025 * RATE))
+smear /= np.sqrt(np.sum(smear ** 2))
+high = (f / 500) ** 4 / (1 + (f / 500) ** 4)
+smeared = 0.3 + 0.95 * np.fft.rfft(smear, N)
+out = np.fft.irfft(np.fft.rfft(out, N) * (1 - high + high * smeared), N)[:9000]
 
 out *= np.minimum(1, np.linspace(6, 0, len(out)))  # fade the tail
 out *= 32000 / np.abs(out).max()

@@ -139,7 +139,13 @@ public node mustang_2007_v6 {
         starter_speed: 250 * units.rpm,
         redline: 6000 * units.rpm,
         throttle_gamma: 2.0,
-        fuel: fuel(max_burning_efficiency: 0.895), // Fitted
+        fuel: fuel(
+            max_burning_efficiency: 0.895, // Fitted
+            // Less random than the default 0.5 and 0.6, with the same average, because
+            // there is no engine computer here to keep the idle from wandering
+            burning_efficiency_randomness: 0.2,
+            low_efficiency_attenuation: 0.5
+        ),
         hf_gain: 0.01,
         noise: 1.0,
         jitter: 0.4
@@ -172,8 +178,10 @@ public node mustang_2007_v6 {
         flywheel_mass: flywheel_mass,
         mass: crank_mass,
         friction_torque: 14.0 * units.lb_ft,
+        // Doubled so that the revs fall as slowly as in recordings of real cars, about
+        // 1500 rpm per second. Their engine computer may do part of that with the throttle.
         moment_of_inertia:
-            crank_moment + flywheel_moment + other_moment,
+            2.0 * (crank_moment + flywheel_moment + other_moment),
         position_x: 0.0,
         position_y: 0.0,
         tdc: (90 + 30) * units.deg
@@ -218,7 +226,7 @@ public node mustang_2007_v6 {
         runner_flow_rate: k_carb(300.0),
         runner_length: 14.0 * units.inch,
         idle_flow_rate: k_carb(0.0),
-        idle_throttle_plate_position: 0.995, // ~740 rpm
+        idle_throttle_plate_position: 0.9953, // ~705 rpm
         velocity_decay: 0.5
     )
 
@@ -235,7 +243,8 @@ public node mustang_2007_v6 {
     )
 
     // The simulator attenuates by 1 / length^2, which doesn't happen inside a
-    // pipe; audio_volume cancels it, leaving the driver side slightly quieter.
+    // pipe; audio_volume cancels it. The legs are nearly equal: a larger difference
+    // adds a boomy, uneven beat (order 1.5) that a real car lacks when revved.
     stock_exhaust stock_exhaust()
     exhaust_system exhaust_r(
         es_params,
@@ -245,8 +254,8 @@ public node mustang_2007_v6 {
     )
     exhaust_system exhaust_l(
         es_params,
-        length: 68.0 * units.inch,
-        audio_volume: 1.2,
+        length: 63.5 * units.inch,
+        audio_volume: 1.11,
         impulse_response: stock_exhaust
     )
 
