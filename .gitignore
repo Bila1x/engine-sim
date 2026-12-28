@@ -16,3 +16,6 @@ __pycache__/
 
 # Temporary engine variants written by `./sim tune`
 .tune-*.mr
+
+# VS Code
+.vscode/
