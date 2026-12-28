@@ -38,6 +38,21 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
 - Measure engine orders in the crank-angle domain, as `./sim record` does for `dyno_pull`.
   A plain FFT smears them while the revs change.
 
+## New sound sources
+
+For a sound the simulator doesn't make yet, such as intake, gears or a supercharger:
+
+1. **Get a target.** Ask the user for a recording (`cars/s197-mustang/recording-plan.md`), or
+   failing that, what they hear: pitch, smooth or rough, and how it follows revs and throttle.
+2. **Mock it up offline.** One Python script, run with `./sim exec python3`, that mixes the new
+   sound into recordings from `./sim record`. The `.csv` beside each has the rpm, manifold
+   pressure and throttle to drive it. Write a few strengths of it plus the recording without it,
+   all with one shared gain, and ask the user to listen.
+3. **Write the C++** once the user accepts a mock-up.
+
+A mock-up takes minutes. The intake went straight to C++, took over half an hour, and turned out
+not to be the sound the user meant.
+
 ## What the fault checks can miss
 
 `./sim record` and `./sim check` look for the faults below. They can't tell whether an
