@@ -6,6 +6,7 @@ engine scripts in one folder:
 ```
 cars/s197-mustang/
   README.md         specs with sources, estimates, measured results, open questions
+  recording-plan.md optional: what to record and measure on a real one
   v6.mr             engine, vehicle and transmission, ending in `public node main`
   v6_exhaust.py     generates the exhaust impulse response
   v6_exhaust.wav    its output, 16-bit mono 44.1 kHz
@@ -63,5 +64,14 @@ reload it. To start the app with it, import it from `assets/main.mr` instead of 
    simulator has no driveline loss, so multiply the vehicle's mass by about 1.17. If the car
    has its own `scenarios/`, record those too, by path:
    `./sim record cars/<model>/<engine>.mr cars/<model>/scenarios/<name>.scn`.
-   `--listener cabin` records from the driver's seat instead, to a folder of its own. It works
-   for any car without preparation.
+   `--listener cabin` records from the driver's seat instead, to a folder of its own, and
+   `--listener both` does the two at once. It works for any car without preparation.
+
+## Comparing with a real car
+
+`./sim compare REAL.wav@START-END SIMULATED.wav@START-END --match-level` prints how they differ
+per octave and, where the rpm is known, per engine order. Compare the same rpm and throttle.
+
+Clips from the web leave the microphone, its automatic gain and the rpm unknown. If the user can
+record the car, `s197-mustang/recording-plan.md` lists the runs, measurements and microphones;
+most of it applies to any car.
