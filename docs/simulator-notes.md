@@ -10,7 +10,11 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
 - **Differentiation is built in** (`hf_gain`), and it stands in for radiation from the
   tailpipe. An impulse response that includes radiation too comes out far too bright.
 - **`noise: 1.0`** multiplies the undifferentiated part of the signal by random noise, so
-  the tones you hear come almost entirely from the differentiated part.
+  the tones you hear come almost entirely from the differentiated part. Lowering
+  `hf_gain` lets more of that noise through, but it is only there while a pulse passes, so it
+  chuffs with every firing, and it is too loud at idle. For the steady rush of a real exhaust,
+  keep `hf_gain` at 0.01, raise the response around 1-2 kHz and smear it above 500 Hz, as
+  `cars/s197-mustang/v6_exhaust.py` does.
 - **Input is low-passed at 1.9 kHz**, so the response's shape above ~2 kHz hardly matters.
 - **Level falls with 1 / length^2**, length being the system's plus the cylinder's
   `primary_length`. That doesn't happen inside a pipe: compensate with `audio_volume`.
@@ -37,6 +41,21 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
   so the cabin isn't quieter, only duller.
 - Measure engine orders in the crank-angle domain, as `./sim record` does for `dyno_pull`.
   A plain FFT smears them while the revs change.
+
+## Matching a real car
+
+From many attempts on the Mustang V6. What was tried is in one comment on
+[PR 10](https://github.com/Bila1x/engine-sim/pull/10); keep that updated instead of adding logs here.
+
+- **Keep the version in use now in every comparison.** Nine mock-ups were ranked against each other
+  before anyone noticed that all were worse than the original.
+- **Change one thing at a time**, through the simulator's own synthesizer. An imitation of it in
+  Python sounded different.
+- **Fitted filters hide wrong parts.** Correcting a part can then sound worse until the filter goes.
+- **Match the car the user has**, not clips from the web: those had made the hiss far too loud.
+- **Pure tones give the simulation away.** Above the firing note a real engine is irregular; an
+  exhaust response can't add that.
+- **Known faults:** port pressure (#15) and quiet gaps before revs in recordings (#16).
 
 ## New sound sources
 

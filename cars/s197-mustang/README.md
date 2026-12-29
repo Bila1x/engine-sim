@@ -23,12 +23,26 @@ beside a wrong bore and stroke (3.76 x 3.41 in), so it isn't beyond doubt either
 combustion efficiency, rotating masses, intake volumes, ignition timing, idle speed, vehicle
 weight and drag, and every length and volume in `v6_exhaust.py`.
 
-**Measured:** 242 lb-ft @ 3500 rpm, 209 hp @ 5300 rpm, 0-60 mph in 6.5 s. The 3rd engine
-order (the firing frequency) dominates at low revs; orders 1.5 and 4.5 rise to match it above
-4000 rpm because the Y-pipe legs differ in length. That imbalance is what makes a V6 raspy.
+**Measured:** 242 lb-ft @ 3500 rpm, 209 hp @ 5300 rpm, 0-60 mph in 6.8 s, idle at about 700 rpm.
 
-**Open:** nobody has compared it with the real car by ear yet, and no freely licensed
-recording of one turned up, from outside or from the cabin. About the cabin,
-[Consumer Guide](https://consumerguide.com/used/2005-14-ford-mustang/) says that the V6
-"growls and booms unpleasantly as revs rise". To make it raspier, widen the difference between the two
-`exhaust_system` lengths; to make it brighter, raise the `leak` share in `v6_exhaust.py`.
+**Compared with real cars:** first fitted to two phone clips of parked 2005 V6s, both titled "stock
+exhaust": [clip 1](https://www.youtube.com/watch?v=Oqm9AoAsF_A) and
+[clip 2](https://www.youtube.com/watch?v=BIQliX_zVco). Then adjusted by ear against a 2007 V6 with the
+stock exhaust, recorded 1-2 ft from the tip at idle and up to about 2700 rpm. That car hisses much
+less than the clips.
+
+- In the simulation (`v6.mr`): the Y-pipe leg lengths, idle speed, combustion randomness, `jitter`
+  and rotating inertia. With the throttle shut the revs fall by 1500 rpm per second; the cars in the
+  clips fell by 1300 to 1700. Real cars may owe part of that to their throttle control, so the
+  inertia may be too high.
+- As filters on top of the exhaust model (`v6_exhaust.py`): `fitted`, an equalizer curve, and
+  `smear`, which turns noise that chuffs with every firing into a steady rush. Neither stands for
+  a part of the car.
+
+**Open**, against the 2007 car: the bass wobbles once per engine cycle at idle (60% against 7-9%), it
+rises about 15 dB at the first rev against 4 (the phone's automatic gain may hide some), and 1-2 kHz
+is about 11 dB too strong at idle. Nothing was compared under load.
+
+**Known sizes not used yet**, because each made the sound worse on its own: the pipe after the Y is
+2.5 in, not 2.25 ([owner](https://www.s197forum.com/threads/v6-x-or-h-pipe-for-dual-exhaust.71318/)), and
+the replacement muffler (Walker 53630) holds about 8 L, not 21.

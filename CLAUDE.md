@@ -28,6 +28,8 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
 - You can't hear the result. Judge it by the measurements `./sim record` prints and by
   opening its `spectrograms.png`, then ask the user to listen. Report "measured", and
   leave "sounds right" to them.
+- For any change to the sound, give the user both samples and a command each to try the old and
+  the new version in the app: the end of `cars/README.md` has how.
 - Work is done when `./sim test` shows no new failures and, for every car touched,
   `./sim record --listener both` reports no problems with the stock scenarios and with those
   in the car's own `scenarios/` folder, if it has one.
