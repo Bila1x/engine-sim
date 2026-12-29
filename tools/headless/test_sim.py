@@ -105,6 +105,77 @@ class Record(Case):
         self.assertGreater(muffled[f'{LS.stem}_cabin'], muffled[LS.stem] + 6)
 
 
+    def test_both_listeners(self):
+        scenario = self.write('blip.scn', 'start\nthrottle 0.3\nwait 1\n')
+        for listener in ('both', 'outside', 'cabin'):
+            status, output = cli('record', LS, scenario, '--listener', listener, '--out', self.folder / listener)
+            self.assertEqual((status, output.splitlines()[-1]), (0, 'no problems found'), output)
+        for together, alone in (('both', 'outside'), ('both_cabin', 'cabin')):
+            self.assertTrue((self.folder / together / 'spectrograms.png').exists())
+            self.assertEqual(*((self.folder / name / 'blip.wav').read_bytes() for name in (together, alone)))
+
+
+class Compare(Case):
+    def tone(self, name, frequency, amplitude, rpm=None, rate=44100):
+        t = np.arange(3 * rate) / rate
+        wavfile.write(self.folder / name, rate, np.round(
+            amplitude * 32767 * np.sin(2 * np.pi * frequency * t)).astype(np.int16))
+        if rpm:
+            self.write(name.replace('.wav', '.csv'), f'time_s,rpm\n0,{rpm}\n3,{rpm}\n')
+        return self.folder / name
+
+    def rows(self, *arguments):
+        """The table rows: a list of numbers for every label, in order of appearance."""
+        status, output = cli('compare', *arguments)
+        self.assertEqual(status, 0, output)
+        rows = {}
+        for label, values in re.findall(r'^ +(\d(?:-1)?) ((?: *[+-]?[\d.]+)+)$', output, re.M):
+            rows.setdefault(label, []).append([float(v) for v in values.split()])
+        return rows, output
+
+    def test_levels(self):
+        # A sine at half of full scale is at -9.0 dB; A-weighting takes 19.1 dB off 100 Hz and nothing off 1 kHz
+        rows, _ = self.rows(self.tone('a.wav', 1000, 0.5), self.tone('b.wav', 100, 0.5, rate=48000))
+        self.assertAlmostEqual(rows['1'][0][0], -9.0, delta=0.15)
+        self.assertAlmostEqual(rows['1'][0][6], -9.0, delta=0.15)
+        self.assertAlmostEqual(rows['2-1'][0][0], -19.1, delta=0.3)
+        self.assertAlmostEqual(rows['2'][0][3], -9.0, delta=0.15)
+
+    def test_orders(self):
+        # 150 Hz is order 3 at 3000 rpm and order 6 at 1500
+        rows, _ = self.rows(self.tone('a.wav', 150, 0.5, 3000), self.tone('b.wav', 150, 0.5, 1500))
+        for label, order in (('1', 3), ('2', 6)):
+            levels = rows[label][1]
+            self.assertEqual(np.argmax(levels), order * 2 - 1)
+            self.assertAlmostEqual(max(levels), -9.0, delta=0.15)
+
+    def test_match_level(self):
+        loud, quiet = self.tone('a.wav', 1000, 0.5), self.tone('b.wav', 1000, 0.25)
+        self.assertAlmostEqual(self.rows(loud, quiet)[0]['2-1'][0][6], -6.0, delta=0.1)
+        rows, output = self.rows(loud, quiet, '--match-level')
+        self.assertAlmostEqual(rows['2-1'][0][6], 0, delta=0.1)
+        self.assertIn('+6.0 dB on 2', output)
+        self.assertIn('no engine orders for 1', output)
+
+    def test_range(self):
+        path = self.tone('a.wav', 1000, 0.5)
+        rate, audio = wavfile.read(path)
+        audio = audio.copy()
+        audio[rate:] //= 2
+        wavfile.write(path, rate, audio)
+        rows, _ = self.rows(f'{path}@0-1', f'{path}@1.5-2.5')
+        self.assertAlmostEqual(rows['2-1'][0][0], -6.0, delta=0.1)
+
+    def test_unusable(self):
+        path = self.tone('a.wav', 1000, 0.5)
+        for argument, message in ((self.folder / 'nosuch.wav', 'no such recording'),
+                                  (self.write('bad.wav', 'not audio'), "can't read"),
+                                  (f'{path}@2-9', 'lasts 3.0 s'), (f'{path}@2-1', 'at least 0.2 s')):
+            status, output = cli('compare', argument)
+            self.assertEqual(status, 1)
+            self.assertIn(message, output)
+
+
 class Check(Case):
     """Damages a clean recording in ways that the checks must notice."""
 

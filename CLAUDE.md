@@ -4,7 +4,7 @@ Models real cars and records how they sound, without the upstream GUI.
 `./sim` is the entry point for everything but the desktop app: it fetches submodules, builds its container
 and recompiles when sources change. See `./sim --help` and `./sim COMMAND --help`.
 Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a full
-`record` ~45 s.
+`record` ~30 s, from one listener or both.
 
 - `cars/<model>/`: one folder per car model, holding engine scripts, their exhaust
   responses, and a README with specs, sources and what is estimated.
@@ -19,6 +19,8 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
 - Adding a car, or changing an engine's power, idle or exhaust: `cars/README.md`
 - Audio that measures wrong, a `.mr` compile error, the desktop app, or any C++ change:
   `docs/simulator-notes.md`
+- Adding a kind of sound: "New sound sources" in `docs/simulator-notes.md`, before any C++
+- Comparing with a real car: the end of `cars/README.md`
 - Writing a scenario: `tools/headless/scenarios/README.md`
 
 ## Rules
@@ -27,8 +29,10 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
   opening its `spectrograms.png`, then ask the user to listen. Report "measured", and
   leave "sounds right" to them.
 - Work is done when `./sim test` shows no new failures and, for every car touched,
-  `./sim record` reports no problems with the stock scenarios and with those in the car's
-  own `scenarios/` folder, if it has one.
+  `./sim record --listener both` reports no problems with the stock scenarios and with those
+  in the car's own `scenarios/` folder, if it has one.
+- Checks run locally, not on GitHub. Before opening a PR, run the ones above on the final commit
+  and list them with their results under "Checks run locally" in its description.
 - Keep core changes valid for MSVC too. The Windows app can't be built here, so tell the
   user when a core change is untested there.
 - `delta-studio`, `piranha` and `simple-2d-constraint-solver` point at forks under `Bila1x`,

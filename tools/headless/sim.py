@@ -1,7 +1,9 @@
 """Command line behind ./sim. Runs inside the container, from the repository root."""
 import argparse
 import fcntl
+import io
 import itertools
+import multiprocessing
 import os
 import re
 import secrets
@@ -13,7 +15,7 @@ import sys
 import tempfile
 import unittest
 import zlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 BUILD = Path('build/headless')
@@ -208,8 +210,10 @@ def finish(problems):
 
 def record(options):
     engine = Path(options.engine)
-    cabin = options.listener == 'cabin'
-    out = Path(options.out or Path('workspace/recordings', engine.parent.name, engine.stem + '_cabin' * cabin))
+    out = Path(options.out or Path('workspace/recordings', engine.parent.name, engine.stem))
+    beside = out.with_name(out.name + '_cabin')
+    folders = {'outside': {'outside': out}, 'cabin': {'cabin': out if options.out else beside},
+               'both': {'outside': out, 'cabin': beside}}[options.listener]
     if not out.resolve().is_relative_to(Path.cwd()):
         sys.exit(f"can't record to {out} {PATHS}")
     scenarios = [Path(s) if s.endswith('.scn') else SCENARIOS / f'{s}.scn' for s in options.scenarios]
@@ -223,24 +227,29 @@ def record(options):
                  + ', '.join(map(str, scenarios)))
 
     describe(engine)
-    out.mkdir(parents=True, exist_ok=True)
-    for old in ['spectrograms.png', *(f'{name}{suffix}' for name in names for suffix in ('.wav', '.csv'))]:
-        (out / old).unlink(missing_ok=True)
+    for folder in folders.values():
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in ['spectrograms.png', *(f'{name}{suffix}' for name in names for suffix in ('.wav', '.csv'))]:
+            (folder / old).unlink(missing_ok=True)
 
-    def render(scenario):
-        base = out / scenario.stem
+    def render(job):
+        listener, scenario = job
+        base = folders[listener] / scenario.stem
         extra = ['--compress', options.compress] + (['--idle', options.idle] if options.idle else [])
-        extra += ['--cabin'] * cabin
+        extra += ['--cabin'] * (listener == 'cabin')
         return simulate(engine, '--scenario', scenario, '--wav', f'{base}.wav', '--csv', f'{base}.csv', *extra)
 
     with ThreadPoolExecutor(JOBS) as pool:
-        results = dict(zip(names, pool.map(render, scenarios)))
+        results = list(pool.map(render, itertools.product(folders, scenarios)))
     problems = 0
-    for name, result in results.items():
-        for line in complaints(result):
-            print(f'PROBLEM {name}: {line}')
-            problems += 1
-    finish(problems + inspect(out, [name for name in names if results[name].returncode == 0]))
+    for i, (listener, folder) in enumerate(folders.items()):
+        rendered = dict(zip(names, results[i * len(names):]))
+        for name, result in rendered.items():
+            for line in complaints(result):
+                print(f'PROBLEM {name}{f" ({listener})" * (len(folders) > 1)}: {line}')
+                problems += 1
+        problems += inspect(folder, [name for name in names if rendered[name].returncode == 0])
+    finish(problems)
 
 
 def check(options):
@@ -385,7 +394,133 @@ def inspect(out, names):
     return problems
 
 
+# --- compare
+
+
+def recording(text):
+    """FILE or FILE@START-END, in seconds."""
+    match = re.fullmatch(r'(.+)@([\d.]+)-([\d.]+)', text)
+    return (Path(match[1]), float(match[2]), float(match[3])) if match else (Path(text), 0, None)
+
+
+def excerpt(path, start, end):
+    """Sample rate, audio (full scale = 1) and, if there is telemetry, rpm at every sample."""
+    import numpy as np
+    from scipy.io import wavfile
+
+    if not path.is_file():
+        sys.exit(f'no such recording: {path} {PATHS}')
+    try:
+        rate, audio = wavfile.read(path)
+    except Exception as error:  # Damaged files fail in many ways
+        sys.exit(f"can't read {path}: {error}")
+    if audio.dtype == np.uint8:
+        audio = audio / 128 - 1
+    elif audio.dtype.kind == 'i':
+        audio = audio / -float(np.iinfo(audio.dtype).min)
+    audio = audio.reshape(len(audio), -1).mean(1)
+    seconds = len(audio) / rate
+    end = seconds if end is None else end
+    if end > seconds + 0.01 or end - start < 0.2:
+        sys.exit(f'{path} lasts {seconds:.1f} s; give a range of at least 0.2 s within that, not {start:g}-{end:g}')
+    window = slice(round(start * rate), round(end * rate))
+    rpm = None
+    if (telemetry := path.with_suffix('.csv')).is_file():
+        log = np.genfromtxt(telemetry, delimiter=',', names=True)
+        if {'time_s', 'rpm'} <= set(log.dtype.names or ()):
+            rpm = np.interp(np.arange(len(audio)) / rate, log['time_s'], log['rpm'])[window]
+    return rate, audio[window], rpm
+
+
+def compare(options):
+    import numpy as np
+    from scipy.signal import welch
+
+    octaves = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000]
+    orders = np.arange(0.5, 12.5, 0.5)
+
+    def level(power):
+        return 10 * np.log10(power + 1e-12)
+
+    def spectrum(audio, rate, length):
+        # In steps that add up to the mean square
+        f, power = welch(audio, rate, nperseg=min(len(audio), int(length)), detrend=False)
+        return f, power * f[1]
+
+    loudness, octave_levels, order_levels = [], [], []
+    for number, (path, start, end) in enumerate(options.recordings, 1):
+        rate, audio, rpm = excerpt(path, start, end)
+        speed = f', {rpm.min():.0f}-{rpm.max():.0f} rpm' if rpm is not None else ''
+        print(f'{number}: {path}, {start:.2f}-{start + len(audio) / rate:.2f} s{speed}')
+
+        f, power = spectrum(audio, rate, rate / 2)
+        square = f ** 2
+        weight = 1.2589 * 12194 ** 2 * square ** 2 / ((square + 20.6 ** 2) * (square + 12194 ** 2) * np.sqrt(
+            (square + 107.7 ** 2) * (square + 737.9 ** 2)))
+        loudness.append(level((power * weight ** 2).sum()))
+        octave_levels.append([level(power[(f >= c / 2 ** 0.5) & (f < c * 2 ** 0.5)].sum()) for c in octaves])
+
+        if rpm is None or rpm.min() < 60:
+            order_levels.append(None)
+            continue
+        # Resampled by crank angle, as in `inspect`, and finely enough not to fold treble into the orders
+        turns = np.cumsum(rpm / 60) / rate
+        steps = int(np.ceil(rate / (rpm.min() / 60)))
+        even = np.interp(np.arange(turns[0], turns[-1], 1 / steps), turns, audio)
+        o, power = spectrum(even, steps, 20 * steps)
+        order_levels.append([level(power[np.abs(o - order) < 0.2].sum()) for order in orders]
+                            if turns[-1] - turns[0] >= 10 else None)
+
+    # Without this, a recording that is louder overall is louder in every column
+    shift = [loudness[0] - own if options.match_level else 0 for own in loudness]
+
+    def table(title, heads, rows):
+        print(f'\n{title}\n{"":>5} ' + ' '.join(f'{head:>6}' for head in heads))
+        for number, row in enumerate(rows, 1):
+            if row is not None:
+                print(f'{number:>5} ' + ' '.join(f'{v + shift[number - 1]:6.1f}' for v in row))
+        for number, row in enumerate(rows[1:], 2):
+            if row is not None and rows[0] is not None:
+                print(f'{f"{number}-1":>5} ' + ' '.join(
+                    f'{v + shift[number - 1] - first:+6.1f}' for v, first in zip(row, rows[0])))
+
+    if options.match_level:
+        print('brought to the same dB(A) by ' + ', '.join(
+            f'{v:+.1f} dB on {number}' for number, v in enumerate(shift[1:], 2)))
+    table('dB relative to full scale: A-weighted, then per octave (Hz)', ['dB(A)', *(f'{c:g}' for c in octaves)],
+          [[own, *row] for own, row in zip(loudness, octave_levels)])
+    if any(order_levels):
+        table('dB relative to full scale, per engine order', [f'{o:g}' for o in orders], order_levels)
+    for number, row in enumerate(order_levels, 1):
+        if row is None:
+            print(f'no engine orders for {number}: they take a .csv beside it with `time_s` and `rpm`, '
+                  'and 10 revolutions without a stop')
+
+
 # --- test
+
+
+def run_tool_tests(name):
+    """In a process of its own: how many tests ran, how many failed, and what they said."""
+    output = io.StringIO()
+    result = unittest.TextTestRunner(output, verbosity=0).run(unittest.defaultTestLoader.loadTestsFromName(name))
+    return result.testsRun, len(result.failures) + len(result.errors), output.getvalue()
+
+
+def tool_tests():
+    """Names of this tool's tests that can run side by side."""
+    loader = unittest.TestLoader()
+
+    def flatten(suite):
+        for item in suite:
+            yield from flatten(item) if isinstance(item, unittest.TestSuite) else [item]
+
+    tests = list(flatten(loader.discover('tools/headless')))
+    if loader.errors:
+        sys.exit('\n'.join(loader.errors))
+    # A class that prepares something for all of its tests stays together
+    return list(dict.fromkeys(
+        test.id().rpartition('.')[0] if 'setUpClass' in vars(type(test)) else test.id() for test in tests))
 
 
 def test(_):
@@ -416,11 +551,18 @@ def test(_):
         print(f'now passes, remove it from {KNOWN_FAILURES}: {name}')
     print(f'simulator: {len(names) - len(failed)} passed, {len(failed & known)} known failures')
 
-    suite = unittest.defaultTestLoader.discover('tools/headless')
-    tools = unittest.TextTestRunner(sys.stdout, verbosity=0).run(suite)
-    new = len(failed - known) + len(tools.failures) + len(tools.errors)
+    # Forked, so that the tests find the programs that this process has copied
+    tools = tool_tests()
+    with ProcessPoolExecutor(JOBS, multiprocessing.get_context('fork')) as pool:
+        results = list(pool.map(run_tool_tests, tools))
+    for _, failures, output in results:
+        if failures:
+            print(output)
+    ran, broken = (sum(result[i] for result in results) for i in (0, 1))
+    print(f'./sim: {ran} tests, {broken} failure(s)')
+    new = len(failed - known) + broken
     print(f'{new} new failure(s)' if new else 'no new failures')
-    sys.exit(1 if new or not names or not tools.testsRun else 0)
+    sys.exit(1 if new or not names or not ran else 0)
 
 
 def main():
@@ -460,8 +602,9 @@ def main():
     command.add_argument('engine')
     command.add_argument('scenarios', nargs='*', help='names or .scn files (default: every stock scenario)')
     command.add_argument('--out', help='default: workspace/recordings/CAR/ENGINE, or ENGINE_cabin')
-    command.add_argument('--listener', choices=('outside', 'cabin'), default='outside',
-                         help="where to listen from: outside (default), or the driver's seat")
+    command.add_argument('--listener', choices=('outside', 'cabin', 'both'), default='outside',
+                         help="where to listen from: outside (default), the driver's seat, or both at once, "
+                              'with the cabin in a second folder ending in _cabin')
     command.add_argument('--compress', type=float, default=3, help='level compression; 1 = none (default 3)')
     command.add_argument('--idle', type=float, help='idle controller speed (default 12%% of redline)')
 
@@ -469,7 +612,19 @@ def main():
                   'docs/simulator-notes.md says what this can miss')
     command.add_argument('directory')
 
-    command = add('exec', None, 'run any command in the container')
+    command = add('compare', compare, 'loudness, octave bands and engine orders of recordings, against the first',
+                  formatter_class=argparse.RawDescriptionHelpFormatter,
+                  epilog='any WAV will do, such as a clip of a real car. Engine orders also need FILE.csv, with\n'
+                         'columns time_s and rpm. Recordings by ./sim are compressed and normalised one by one:\n'
+                         'use --match-level, or compare only the shape.\n\n'
+                         'example:\n  ./sim compare workspace/real.wav@8.9-9.4 '
+                         'workspace/recordings/s197-mustang/v6/revs.wav@2-3')
+    command.add_argument('recordings', nargs='+', type=recording, metavar='FILE[@START-END]',
+                         help='a WAV file, and which seconds of it to measure (default: all)')
+    command.add_argument('--match-level', action='store_true',
+                         help='first bring all to the same dB(A), to compare tone alone')
+
+    command = add('exec', None, 'run any command in the container, which has Python with numpy, scipy and matplotlib')
     command.add_argument('arguments', nargs=argparse.REMAINDER, metavar='COMMAND ...')
 
     options = parser.parse_args()
