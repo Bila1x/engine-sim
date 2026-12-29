@@ -613,7 +613,7 @@ const char *Usage =
     "  --scenario FILE       run a scenario (see tools/headless/scenarios/README.md)\n"
     "  --wav FILE            write the audio\n"
     "  --csv FILE            write telemetry\n"
-    "  --compress RATIO      level compression; 1 = none (default 3)\n"
+    "  --compress RATIO      level compression; 1 = none (default 2)\n"
     "  --cabin               listen from the driver's seat instead of outside\n"
     "  --idle RPM            speed held by the idle controller (default 12% of redline)\n"
     "With no --dyno or --scenario, prints the engine's basic figures.\n";
@@ -623,7 +623,7 @@ const char *Usage =
 int main(int argc, char **argv) {
     std::string engine, scenario, wav, csv;
     double dyno[3] = {0, 0, 0};
-    double ratio = 3, idle = 0;
+    double ratio = 2, idle = 0;
     bool cabin = false;
 
     try {
