@@ -114,6 +114,23 @@ class Record(Case):
             self.assertTrue((self.folder / together / 'spectrograms.png').exists())
             self.assertEqual(*((self.folder / name / 'blip.wav').read_bytes() for name in (together, alone)))
 
+    def test_levelling_waits_for_the_sound(self):
+        # Idle, then a blip at 1.5 s. Uncompressed, the same run shows what gain the levelling applied
+        scenario = self.write('blip.scn', 'start\nwait 2\nrecord\nwait 1.5\nthrottle 0.45 0.12\nwait 0.6\n')
+        audio = {}
+        for name, extra in (('levelled', []), ('plain', ['--compress', 1])):
+            status, output = cli('record', MUSTANG, scenario, '--out', self.folder / name, *extra)
+            self.assertEqual(status, 0, output)
+            rate, samples = wavfile.read(self.folder / name / 'blip.wav')
+            blocks = samples[:len(samples) // (rate // 20) * (rate // 20)].reshape(-1, rate // 20)
+            audio[name] = 10 * np.log10((blocks.astype(float) ** 2).mean(1) + 1e-3)
+        gain, plain = audio['levelled'] - audio['plain'], audio['plain']
+        idle = np.median(gain[10:20])
+        loud = np.argmax(plain > np.median(plain[10:20]) + 12)  # The first 50 ms in which the blip is heard
+        self.assertGreaterEqual(loud, 30)
+        self.assertGreater(gain[20:loud].min(), idle - 4)
+        self.assertLess(gain[np.argmax(plain)], idle - 8)  # Loud parts are still turned down
+
 
 class Compare(Case):
     def tone(self, name, frequency, amplitude, rpm=None, rate=44100):

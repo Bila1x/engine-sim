@@ -620,7 +620,7 @@ def main():
     command.add_argument('--listener', choices=('outside', 'cabin', 'both'), default='outside',
                          help="where to listen from: outside (default), the driver's seat, or both at once, "
                               'with the cabin in a second folder ending in _cabin')
-    command.add_argument('--compress', type=float, default=3, help='level compression; 1 = none (default 3)')
+    command.add_argument('--compress', type=float, default=2, help='level compression; 1 = none (default 2)')
     command.add_argument('--idle', type=float, help='idle controller speed (default 12%% of redline)')
 
     command = add('check', check, 'measure existing recordings and flag silence, clicks and skipped gears; '

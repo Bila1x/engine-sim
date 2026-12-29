@@ -55,7 +55,7 @@ From many attempts on the Mustang V6. What was tried is in one comment on
 - **Match the car the user has**, not clips from the web: those had made the hiss far too loud.
 - **Pure tones give the simulation away.** Above the firing note a real engine is irregular; an
   exhaust response can't add that.
-- **Known faults:** port pressure (#15) and quiet gaps before revs in recordings (#16).
+- **Known fault:** port pressure (#15).
 
 ## New sound sources
 
