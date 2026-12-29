@@ -148,7 +148,7 @@ public node mustang_2007_v6 {
         ),
         hf_gain: 0.01,
         noise: 1.0,
-        jitter: 0.4
+        jitter: 0.1 // By ear against a real one: more adds a constant hiss
     )
 
     wires wires()

@@ -157,6 +157,19 @@ class Compare(Case):
         self.assertIn('+6.0 dB on 2', output)
         self.assertIn('no engine orders for 1', output)
 
+    def test_tone(self):
+        # A hum at 300 Hz over noise: it is the sharpest peak, and noise alone has none
+        rate, noise = 44100, np.random.default_rng(0).normal(0, 0.05, 3 * 44100)
+        hum = 0.1 * np.sin(2 * np.pi * 300 * np.arange(len(noise)) / rate)
+        for name, audio in (('noise.wav', noise), ('hum.wav', noise + hum)):
+            wavfile.write(self.folder / name, rate, np.round(audio * 32767).astype(np.int16))
+        _, output = self.rows(self.tone('a.wav', 1000, 0.5), self.folder / 'noise.wav', self.folder / 'hum.wav')
+        self.assertIn('1: brightness centre 1000 Hz', output)
+        (_, _), (_, quiet), (frequency, loud) = re.findall(r'sharpest peaks (\d+) Hz \+(\d+) dB', output)
+        self.assertLess(int(quiet), 5)
+        self.assertAlmostEqual(int(frequency), 300, delta=10)
+        self.assertGreater(int(loud), 15)
+
     def test_range(self):
         path = self.tone('a.wav', 1000, 0.5)
         rate, audio = wavfile.read(path)
@@ -220,7 +233,9 @@ class Check(Case):
         self.assertProblem('click at 2.(39|40) s')
 
     def test_gap(self):
-        self.audio[int(0.4 * self.rate):int(1.2 * self.rate)] = 0
+        # With faded edges: a hard cut is a click too
+        t = np.arange(len(self.audio)) / self.rate
+        self.audio = np.round(self.audio * np.interp(t, [0.38, 0.4, 1.2, 1.22], [1, 0, 0, 1])).astype(np.int16)
         self.assertProblem('silent from 0.4 to 1.2 s')
 
     def test_dead_engine(self):

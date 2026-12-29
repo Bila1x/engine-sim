@@ -42,6 +42,21 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
 - Measure engine orders in the crank-angle domain, as `./sim record` does for `dyno_pull`.
   A plain FFT smears them while the revs change.
 
+## Matching a real car
+
+From many attempts on the Mustang V6. What was tried is in one comment on
+[PR 10](https://github.com/Bila1x/engine-sim/pull/10); keep that updated instead of adding logs here.
+
+- **Keep the version in use now in every comparison.** Nine mock-ups were ranked against each other
+  before anyone noticed that all were worse than the original.
+- **Change one thing at a time**, through the simulator's own synthesizer. An imitation of it in
+  Python sounded different.
+- **Fitted filters hide wrong parts.** Correcting a part can then sound worse until the filter goes.
+- **Match the car the user has**, not clips from the web: those had made the hiss far too loud.
+- **Pure tones give the simulation away.** Above the firing note a real engine is irregular; an
+  exhaust response can't add that.
+- **Known faults:** port pressure (#15) and quiet gaps before revs in recordings (#16).
+
 ## New sound sources
 
 For a sound the simulator doesn't make yet, such as intake, gears or a supercharger:

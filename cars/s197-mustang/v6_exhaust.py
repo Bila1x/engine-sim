@@ -65,7 +65,7 @@ tube = np.pi * (0.0540 / 2) ** 2  # 2.25 in pipe, 54 mm bore
 shell = 0.27 * 0.15               # oval muffler shell cross-section
 
 mid_pipe = pipe(1.9, tube, 680)
-tail_pipe = pipe(1.05, tube, 520)
+tail_pipe = pipe(0.28, tube, 520)  # The muffler sits right at the back of the car
 
 rho_m, c_m = gas(600)
 neck_area, neck_length, cavity = np.pi * 0.022 ** 2, 0.10, 0.006
@@ -84,7 +84,8 @@ h *= 1 / (1 + (f / 14000) ** 4) * (f / 18) ** 2 / (1 + (f / 18) ** 2)  # band-li
 
 # Correction in dB, checked against recordings of two real cars (see README.md). The dip at
 # 100 Hz takes out a boom that the estimated dimensions above produce and the real cars lack.
-fitted = {63: 0, 100: -8, 160: 0, 250: 0, 500: 2, 1000: 9.5, 2000: 9, 4000: 1.5, 8000: 6}
+# The boost above 250 Hz is half of what those recordings called for, by ear against a 2007 car.
+fitted = {63: 0, 100: -8, 160: 0, 250: 0, 500: 1, 1000: 4.75, 2000: 4.5, 4000: 0.75, 8000: 3}
 h *= 10 ** (np.interp(np.log2(f), np.log2(list(fitted)), list(fitted.values())) / 20)
 ir = np.fft.irfft(h, N)
 

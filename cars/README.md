@@ -70,7 +70,28 @@ reload it. To start the app with it, import it from `assets/main.mr` instead of 
 ## Comparing with a real car
 
 `./sim compare REAL.wav@START-END SIMULATED.wav@START-END --match-level` prints how they differ
-per octave and, where the rpm is known, per engine order. Compare the same rpm and throttle.
+per octave and, where the rpm is known, per engine order, then how bright each sounds and which
+peaks could be heard as a hum. Compare the same rpm and throttle.
+
+`python3 tools/headless/listen.py OUT.mp4 "LABEL=FILE.wav@START-END" ...` puts clips in one labelled
+video at matched loudness, for the user to judge. Always include the version in use now. Cover
+idle, revs, and a full-throttle pull with the throttle closing after it: faults have hidden in each.
+
+**Give the user commands to try it in the app too**, one for the old version and one for the new,
+ready to paste:
+
+```
+sh tools/headless/app.sh workspace/old/v6.mr
+sh tools/headless/app.sh cars/s197-mustang/v6.mr
+```
+
+Save the old script and its exhaust `.wav` in `workspace/` before changing them. For a C++ change, build
+the old or new code into a folder of its own and pass that app as the second argument; never rebuild
+`build/app` while the user is running it. Check that both commands start, list the keys to use, and
+say how the app differs from the recordings: it levels loudness faster and has no idle control.
+
+These are a starting point. Write whatever other analysis a question needs, in `workspace/`. When the
+user hears something the numbers don't show, the numbers are missing something.
 
 Clips from the web leave the microphone, its automatic gain and the rpm unknown. If the user can
 record the car, `s197-mustang/recording-plan.md` lists the runs, measurements and microphones;
