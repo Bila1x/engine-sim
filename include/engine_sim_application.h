@@ -23,6 +23,8 @@
 #include "captured_keys.h"
 #include "car_list.h"
 #include "car_list_view.h"
+#include "controller_mapping.h"
+#include "game_controller.h"
 #include "application_settings.h"
 #include "transmission.h"
 
@@ -96,6 +98,13 @@ class EngineSimApplication {
         bool processKeyDown(ysKey::Code key);
 
     protected:
+        bool isControllerDown(ControllerButton button);
+        bool processControllerDown(ControllerButton button);
+        bool isControllerActionDown(ControllerMapping::Action action);
+        bool processControllerActionDown(ControllerMapping::Action action);
+        float getControllerAxis(ControllerMapping::Action action);
+        void loadControllerMapping(const dbasic::Path &configFolder);
+
         // An empty path stands for main.mr
         bool loadScript(const std::string &carScript);
         bool reloadScript(const std::string &carScript);
@@ -112,6 +121,8 @@ class EngineSimApplication {
         double m_clutchPressure = 1.0;
         double m_targetClutchPressure = 1.0;
         int m_lastMouseWheel = 0;
+        double m_controllerHoldSpeedTimer = 0.0;
+        int m_controllerHoldSpeedDirection = 0;
 
     protected:
         virtual void initialize();
@@ -140,7 +151,11 @@ class EngineSimApplication {
 
         CarList m_carList;
         std::string m_carScript; // Last picked in the list, or empty
+        ControllerMapping m_controllerMapping;
+        bool m_controllerMappingWarned = false;
+        GameController m_gameController;
         CapturedKeys m_capturedKeys;
+        CapturedKeys m_capturedControllerButtons;
 
         ysRenderTarget *m_mainRenderTarget;
         ysGPUBuffer *m_geometryVertexBuffer;

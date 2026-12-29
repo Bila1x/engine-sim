@@ -61,6 +61,7 @@ add_library(engine-sim STATIC
     src/crankshaft.cpp
     src/combustion_chamber.cpp
     src/connecting_rod.cpp
+    src/controller_mapping.cpp
     src/convolution_filter.cpp
     src/cylinder_bank.cpp
     src/cylinder_head.cpp
@@ -108,6 +109,8 @@ add_library(engine-sim STATIC
     include/crankshaft.h
     include/combustion_chamber.h
     include/connecting_rod.h
+    include/controller_input.h
+    include/controller_mapping.h
     include/convolution_filter.h
     include/cylinder_bank.h
     include/cylinder_head.h
@@ -215,6 +218,7 @@ add_executable(engine-sim-app WIN32
     # Source files
     src/main.cpp
     src/engine_sim_application.cpp
+    src/game_controller.cpp
     src/geometry_generator.cpp
     src/simulation_object.cpp
     src/piston_object.cpp
@@ -251,6 +255,7 @@ add_executable(engine-sim-app WIN32
     include/delta.h
     include/dtv.h
     include/engine_sim_application.h
+    include/game_controller.h
     include/geometry_generator.h
     include/simulation_object.h
     include/piston_object.h
@@ -316,6 +321,12 @@ target_link_libraries(engine-sim-app
     engine-sim
 )
 
+if (NOT WIN32)
+    find_package(SDL2 REQUIRED)
+    target_include_directories(engine-sim-app PRIVATE ${SDL2_INCLUDE_DIRS})
+    target_link_libraries(engine-sim-app ${SDL2_LIBRARIES})
+endif()
+
 # ========================================================
 # Generated build info
 
@@ -343,6 +354,7 @@ enable_testing()
 add_executable(engine-sim-test
     # Source files
     test/car_list_tests.cpp
+    test/controller_mapping_tests.cpp
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp
@@ -350,10 +362,11 @@ add_executable(engine-sim-test
 
 if (PIRANHA_ENABLED)
     target_sources(engine-sim-test PRIVATE test/compiler_tests.cpp)
-    target_compile_definitions(engine-sim-test
-        PRIVATE ENGINE_SIM_TEST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(engine-sim-test engine-sim-script-interpreter)
 endif (PIRANHA_ENABLED)
+
+target_compile_definitions(engine-sim-test
+    PRIVATE ENGINE_SIM_TEST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 
 target_link_libraries(engine-sim-test
     gtest_main
