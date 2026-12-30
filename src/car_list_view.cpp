@@ -54,7 +54,11 @@ void CarListView::render() {
                 mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.1f));
         }
 
-        drawAlignedText(cars[first + i].name, row.inset(2.0f), TextHeight, Bounds::lm, Bounds::lm);
+        const Bounds rowInner = row.inset(2.0f);
+        const ui_text::FittedText fittedCar = fitText(
+            cars[first + i].name, rowInner, TextHeight, 11.0f);
+        drawAlignedText(
+            fittedCar.text, rowInner, fittedCar.height, Bounds::lm, Bounds::lm);
     }
 
     const std::string status = m_carList->isLoading()

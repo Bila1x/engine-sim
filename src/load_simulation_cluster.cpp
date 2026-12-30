@@ -200,12 +200,18 @@ void LoadSimulationCluster::render() {
 }
 
 void LoadSimulationCluster::drawCurrentGear(const Bounds &bounds) {
-    const Bounds insetBounds = bounds.inset(10.0f);
-    const Bounds title = insetBounds.verticalSplit(0.9f, 1.0f);
+    const float pad = std::fmin(
+        10.0f,
+        std::fmin(bounds.width(), bounds.height()) * 0.1f);
+    const Bounds insetBounds = bounds.inset(pad);
+    Bounds title = insetBounds.verticalSplit(0.9f, 1.0f);
     const Bounds body = insetBounds.verticalSplit(0.0f, 0.9f);
 
     drawFrame(bounds, 1.0f, m_app->getForegroundColor(), m_app->getBackgroundColor());
-    drawCenteredText("Gear", title.inset(10.0f), 24.0f);
+    drawCenteredText(
+        "Gear",
+        title.move({ 0.0f, -pad }),
+        std::fmin(24.0f, insetBounds.height() * 0.24f));
 
     const int gear = (getTransmission() != nullptr)
         ? getTransmission()->getGear()
@@ -215,7 +221,7 @@ void LoadSimulationCluster::drawCurrentGear(const Bounds &bounds) {
     if (gear != -1) ss << (gear + 1);
     else ss << "N";
 
-    drawCenteredText(ss.str(), body, 64.0f, Bounds::center);
+    drawCenteredText(ss.str(), body, std::fmin(64.0f, body.height() * 0.6f), Bounds::center);
 }
 
 void LoadSimulationCluster::drawClutchPressureGauge(const Bounds &bounds) {
@@ -235,31 +241,35 @@ void LoadSimulationCluster::drawSystemStatus(const Bounds &bounds) {
     grid.v_cells = 4;
     grid.h_cells = 1;
 
+    const float rowHeight = bounds.height() / 4.0f;
+    const float pad = std::fmin(10.0f, std::fmin(left.width(), rowHeight) * 0.25f);
+    const float labelHeight = std::fmin(20.0f, rowHeight * 0.6f);
+
     drawText(
         "Ignition",
-        grid.get(left, 0, 0).inset(10.0f),
-        20.0,
+        grid.get(left, 0, 0).inset(pad),
+        labelHeight,
         Bounds::lm);
     drawText(
         "Starter",
-        grid.get(left, 0, 1).inset(10.0f),
-        20.0,
+        grid.get(left, 0, 1).inset(pad),
+        labelHeight,
         Bounds::lm);
     drawText(
         "Dyno.",
-        grid.get(left, 0, 2).inset(10.0f),
-        20.0,
+        grid.get(left, 0, 2).inset(pad),
+        labelHeight,
         Bounds::lm);
     drawText(
         "Hold",
-        grid.get(left, 0, 3).inset(10.0f),
-        20.0,
+        grid.get(left, 0, 3).inset(pad),
+        labelHeight,
         Bounds::lm);
 
     for (int i = 0; i < 4; ++i) {
         const Bounds rawBounds = grid.get(right, 0, i);
-        const float width = std::fmax(rawBounds.width(), rawBounds.height());
-        const Bounds squareBounds(width - 20.0f, 5.0f, rawBounds.getPosition(Bounds::center), Bounds::center);
+        const float barWidth = std::fmax(0.0f, rawBounds.width() - 2.0f * pad);
+        const Bounds squareBounds(barWidth, 5.0f, rawBounds.getPosition(Bounds::center), Bounds::center);
 
         drawFrame(
             squareBounds,
