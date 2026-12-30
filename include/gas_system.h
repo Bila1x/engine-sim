@@ -34,6 +34,7 @@ class GasSystem {
             double direction_x, direction_y;
             double crossSectionArea_0, crossSectionArea_1;
             GasSystem *system_0, *system_1;
+            bool limitToEqualPressure = false; // Stop where the total pressures meet
         };
 
     public:
@@ -74,6 +75,10 @@ class GasSystem {
 
         void updateVelocity(double dt, double beta = 1.0);
         void dissipateVelocity(double dt, double timeConstant);
+
+        // For a pipe: pulls its gas towards the speed of what enters at one end, as a pressure
+        // wave from there would. A strength of 1 takes the time that sound needs to cross it.
+        void matchEndVelocity(double dt, double endVelocity, double strength);
 
         static double flow(const FlowParameters &params);
         double flow(double k_flow, double dt, double P_env, double T_env, const Mix &mix = {});

@@ -10,6 +10,11 @@ ExhaustSystem::ExhaustSystem() {
     m_primaryTubeLength = 0;
     m_audioVolume = 0;
     m_velocityDecay = 0;
+    m_limitPortFlow = 0;
+    m_closedPortEnd = 0;
+    m_sharedManifoldVolume = 0;
+    m_pulseVariation = 0;
+    m_pulseEddyLength = 0;
     m_flow = 0;
     m_index = -1;
     m_impulseResponse = nullptr;
@@ -48,6 +53,11 @@ void ExhaustSystem::initialize(const Parameters &params) {
     m_outletFlowRate = params.outletFlowRate;
     m_collectorCrossSectionArea = params.collectorCrossSectionArea;
     m_velocityDecay = params.velocityDecay;
+    m_limitPortFlow = params.limitPortFlow;
+    m_closedPortEnd = params.closedPortEnd;
+    m_sharedManifoldVolume = params.sharedManifoldVolume;
+    m_pulseVariation = params.pulseVariation;
+    m_pulseEddyLength = params.pulseEddyLength;
     m_impulseResponse = params.impulseResponse;
     m_length = params.length;
     m_primaryTubeLength = params.primaryTubeLength;

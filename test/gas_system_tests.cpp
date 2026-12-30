@@ -811,3 +811,71 @@ TEST(GasSystemTests, GasVelocityStabilizesInClosedSystem) {
     csv.writeCsv("gas_system_test_output.csv", nullptr, '\t');
     csv.destroy();
 }
+
+// A port and a collector with a large opening between them: one step moves enough gas to
+// overshoot, unless the flow stops where the pressures meet
+TEST(GasSystemTests, FlowStopsAtEqualPressure) {
+    for (const bool limited : { false, true }) {
+        GasSystem port, collector;
+        port.initialize(units::pressure(2.0, units::atm), units::volume(100.0, units::cc), units::celcius(600.0));
+        collector.initialize(units::pressure(1.0, units::atm), units::volume(300.0, units::cc), units::celcius(25.0));
+
+        GasSystem::FlowParameters params;
+        params.k_flow = 1.0;
+        params.dt = 1.0;
+        params.crossSectionArea_0 = params.crossSectionArea_1 = 0.0;
+        params.direction_x = 1.0;
+        params.direction_y = 0.0;
+        params.system_0 = &port;
+        params.system_1 = &collector;
+        params.limitToEqualPressure = limited;
+        const double flow = GasSystem::flow(params);
+
+        EXPECT_GT(flow, 0.0);
+        if (limited) {
+            // 1 atm more in a quarter of the total volume
+            EXPECT_NEAR(port.pressure(), units::pressure(1.25, units::atm), 1.0);
+            EXPECT_NEAR(collector.pressure(), units::pressure(1.25, units::atm), 1.0);
+        }
+        else {
+            EXPECT_LT(port.pressure(), collector.pressure());
+        }
+    }
+}
+
+// Moving gas pushes too: it keeps flowing into a collector at the same static pressure
+TEST(GasSystemTests, LimitedFlowCountsTheGasSpeed) {
+    GasSystem port, collector;
+    port.initialize(units::pressure(1.0, units::atm), units::volume(100.0, units::cc), units::celcius(25.0));
+    port.setGeometry(units::distance(10.0, units::cm), units::distance(3.0, units::cm), 1.0, 0.0);
+    collector.initialize(units::pressure(1.0, units::atm), units::volume(300.0, units::cc), units::celcius(25.0));
+    port.matchEndVelocity(1.0, 100.0, 1.0);
+    port.changePressure(collector.pressure() - port.pressure());
+
+    GasSystem::FlowParameters params;
+    params.k_flow = 1.0;
+    params.dt = 1.0;
+    params.crossSectionArea_0 = params.crossSectionArea_1 = 0.0;
+    params.direction_x = 1.0;
+    params.direction_y = 0.0;
+    params.system_0 = &port;
+    params.system_1 = &collector;
+    params.limitToEqualPressure = true;
+    EXPECT_GT(GasSystem::flow(params), 0.0);
+}
+
+// A wave crosses the pipe in length / c, and stops the gas behind a shut valve by then
+TEST(GasSystemTests, ClosedEndStopsTheGas) {
+    constexpr double length = units::distance(20.0, units::cm);
+    GasSystem port;
+    port.initialize(units::pressure(1.0, units::atm), units::volume(200.0, units::cc), units::celcius(25.0));
+    port.setGeometry(length, units::distance(3.0, units::cm), 1.0, 0.0);
+    port.matchEndVelocity(1000.0, 100.0, 1.0); // Long enough to reach the speed at the valve
+    ASSERT_NEAR(port.velocity_x(), 100.0, 0.01);
+
+    const double energy = port.totalEnergy();
+    const double crossing = length / port.c();
+    for (int i = 0; i < 1000; ++i) port.matchEndVelocity(crossing / 1000, 0.0, 1.0);
+    EXPECT_NEAR(port.velocity_x(), 100.0 * 0.368, 1.0); // e^-1
+    EXPECT_NEAR(port.totalEnergy(), energy, 1E-9 * energy);
+}

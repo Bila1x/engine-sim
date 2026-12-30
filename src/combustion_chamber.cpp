@@ -33,6 +33,8 @@ CombustionChamber::CombustionChamber() {
     m_lastTimestepTotalExhaustFlow = 0;
     m_lastTimestepTotalIntakeFlow = 0;
     m_exhaustFlow = 0;
+    m_eddies = 0;
+    m_smoothedEddies = 0;
     m_exhaustFlowRate = 0;
     m_intakeFlowRate = 0;
 
@@ -93,8 +95,10 @@ void CombustionChamber::initialize(const Parameters &params) {
 
     const double exhaustRunnerCrossSection = m_head->getExhaustRunnerCrossSectionArea();
     const double exhaustRunnerWidth = std::sqrt(exhaustRunnerCrossSection);
-    const double exhaustTubeLength =
-        exhaust->getPrimaryTubeLength() + m_head->getHeaderPrimaryLength(m_piston->getCylinderIndex());
+    const double headerPrimaryLength = exhaust->getSharedManifoldVolume() != 0
+        ? 0
+        : m_head->getHeaderPrimaryLength(m_piston->getCylinderIndex());
+    const double exhaustTubeLength = exhaust->getPrimaryTubeLength() + headerPrimaryLength;
     const double exhaustTubeVolume = exhaustRunnerCrossSection * exhaustTubeLength;
     const double totalExhaustRunnerVolume = m_head->getExhaustRunnerVolume() + exhaustTubeVolume;
     const double overallExhaustRunnerLength = totalExhaustRunnerVolume / exhaustRunnerCrossSection;
@@ -107,6 +111,9 @@ void CombustionChamber::initialize(const Parameters &params) {
         exhaustRunnerWidth,
         1.0,
         0.0);
+
+    // Every cylinder varies in its own way, and the same way in every run
+    m_random.seed(100 * m_head->getCylinderBank()->getIndex() + m_piston->getCylinderIndex());
 }
 
 void CombustionChamber::destroy() {
@@ -232,6 +239,19 @@ void CombustionChamber::update(double dt) {
     m_exhaustFlowRate = m_head->exhaustFlowRate(m_piston->getCylinderIndex());
 }
 
+// What turbulence multiplies the exhaust valve's flow by: 1 on average. The eddies pass at the
+// speed of the gas, and smoothing them twice averages the small ones out over the valve's gap.
+double CombustionChamber::pulseStrength(double dt, double variation, double eddyLength) {
+    const double pressureRatio = m_system.pressure() / m_exhaustRunnerAndPrimary.pressure();
+    const double speed = m_system.c() * std::fmin(1.0, std::sqrt(std::fabs(pressureRatio - 1) * 1.5));
+    const double a = std::exp(-dt * speed / eddyLength);
+    m_eddies = a * m_eddies + std::sqrt(1 - a * a) * m_normal(m_random);
+    m_smoothedEddies = a * m_smoothedEddies + (1 - a) * m_eddies;
+
+    // The second smoothing halves the variance
+    return clamp(1 + variation * std::sqrt(2.0) * m_smoothedEddies, 0.0, 2.0);
+}
+
 void CombustionChamber::flow(double dt) {
     if (m_system.temperature() > m_peakTemperature) {
         m_peakTemperature = m_system.temperature();
@@ -280,6 +300,9 @@ void CombustionChamber::flow(double dt) {
     m_system.dissipateExcessVelocity();
 
     flowParams.k_flow = m_exhaustFlowRate;
+    if (exhaust->getPulseVariation() != 0 && m_exhaustFlowRate != 0) {
+        flowParams.k_flow *= pulseStrength(dt, exhaust->getPulseVariation(), exhaust->getPulseEddyLength());
+    }
     flowParams.crossSectionArea_0 = volume / cylinderHeight;
     flowParams.crossSectionArea_1 = m_head->getExhaustRunnerCrossSectionArea();
     flowParams.direction_x = 1.0;
@@ -291,7 +314,18 @@ void CombustionChamber::flow(double dt) {
     m_system.dissipateExcessVelocity();
     m_exhaustRunnerAndPrimary.dissipateExcessVelocity();
 
+    GasSystem &port = m_exhaustRunnerAndPrimary;
+    if (exhaust->getClosedPortEnd() != 0 && port.n() > 0) {
+        // The gas behind the valve can only move as fast as more comes through it: not at all when shut
+        const double volumePerSecond = (exhaustFlow / dt) * (port.volume() / port.n());
+        port.matchEndVelocity(
+            dt,
+            volumePerSecond / m_head->getExhaustRunnerCrossSectionArea(),
+            exhaust->getClosedPortEnd());
+    }
+
     flowParams.k_flow = m_primaryToCollectorFlowRate;
+    flowParams.limitToEqualPressure = exhaust->getLimitPortFlow() != 0;
     flowParams.crossSectionArea_0 = m_head->getExhaustRunnerCrossSectionArea();
     flowParams.crossSectionArea_1 = exhaust->getCollectorCrossSectionArea();
     flowParams.direction_x = 1.0;

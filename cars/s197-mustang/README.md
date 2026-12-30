@@ -23,7 +23,7 @@ beside a wrong bore and stroke (3.76 x 3.41 in), so it isn't beyond doubt either
 combustion efficiency, rotating masses, intake volumes, ignition timing, idle speed, vehicle
 weight and drag, and every length and volume in `v6_exhaust.py`.
 
-**Measured:** 242 lb-ft @ 3500 rpm, 209 hp @ 5300 rpm, 0-60 mph in 6.8 s, idle at about 700 rpm.
+**Measured:** 241 lb-ft @ 3500 rpm, 208 hp @ 5300 rpm, 0-60 mph in 6.8 s, idle at about 700 rpm.
 
 **Compared with real cars:** first fitted to two phone clips of parked 2005 V6s, both titled "stock
 exhaust": [clip 1](https://www.youtube.com/watch?v=Oqm9AoAsF_A) and
@@ -35,13 +35,15 @@ less than the clips.
   and rotating inertia. With the throttle shut the revs fall by 1500 rpm per second; the cars in the
   clips fell by 1300 to 1700. Real cars may owe part of that to their throttle control, so the
   inertia may be too high.
+- In the simulation too: the `exhaust_system` settings from `limit_port_flow` on, which took the
+  bass's wobble once per engine cycle at idle from 60% to 6-7%, against 7-9% in the 2007 car. The 2% by
+  which the pulses vary is an estimate, picked by measurement and then by ear.
 - As filters on top of the exhaust model (`v6_exhaust.py`): `fitted`, an equalizer curve, and
   `smear`, which turns noise that chuffs with every firing into a steady rush. Neither stands for
   a part of the car.
 
-**Open**, against the 2007 car: the bass wobbles once per engine cycle at idle (60% against 7-9%), it
-rises about 15 dB at the first rev against 4 (the phone's automatic gain may hide some), and 1-2 kHz
-is about 11 dB too strong at idle. Nothing was compared under load.
+**Open**, against the 2007 car: the bass rises about 14 dB at the first rev against 4 (the phone's automatic
+gain may hide some), and tones near 187 and 315 Hz stand out at idle. Nothing was compared under load.
 
 **Known sizes not used yet**, because each made the sound worse on its own: the pipe after the Y is
 2.5 in, not 2.25 ([owner](https://www.s197forum.com/threads/v6-x-or-h-pipe-for-dual-exhaust.71318/)), and

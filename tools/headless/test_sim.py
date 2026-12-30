@@ -16,6 +16,7 @@ from unittest import mock
 
 import numpy as np
 from scipy.io import wavfile
+from scipy.signal import butter, sosfiltfilt
 
 import sim
 
@@ -376,6 +377,38 @@ class Runner(Case):
                 status, output = cli('info', self.write('v6.mr', re.sub(call, '', MUSTANG.read_text())))
                 self.assertEqual(status, 1)
                 self.assertIn(f'never calls `{part}`', output)
+
+
+class Idle(Case):
+    def record(self, name, source):
+        """The Mustang idling as fast as the real one it was compared with, with its script changed to this."""
+        engine = self.write(f'{name}.mr', source)
+        shutil.copy(MUSTANG.with_name('v6_exhaust.wav'), self.folder)
+        scenario = self.write(f'{name}.scn', 'start\nwait 5\nrecord\nwait 6\n')
+        audio, log = self.folder / f'{name}.wav', self.folder / f'{name}.csv'
+        result = sim.simulate(engine, '--scenario', scenario, '--idle', 1380, '--compress', 1,
+                              '--wav', audio, '--csv', log)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        return audio, np.genfromtxt(log, delimiter=',', names=True)['rpm'].mean()
+
+    def wobble(self, path, rpm):
+        """How much the loudness of the bass swings once per engine cycle."""
+        rate, audio = wavfile.read(path)
+        power = sosfiltfilt(butter(4, (40, 100), 'band', fs=rate, output='sos'), audio.astype(float)) ** 2
+        power = power[rate // 2:-rate // 2]
+        cycle = np.exp(-2j * np.pi * rpm / 120 * np.arange(len(power)) / rate) * np.hanning(len(power))
+        return 2 * abs((power * cycle).sum()) / np.hanning(len(power)).sum() / power.mean()
+
+    def test_bass_is_steady_and_pulses_vary(self):
+        source = MUSTANG.read_text()
+        even, changes = re.subn('pulse_variation: 0.02', 'pulse_variation: 0.0', source)
+        self.assertEqual(changes, 1)
+        with ThreadPoolExecutor(sim.JOBS) as pool:
+            (first, rpm), (second, _), (smooth, _) = pool.map(
+                self.record, ('first', 'second', 'even'), (source, source, even))
+        self.assertLess(self.wobble(first, rpm), 0.15)
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        self.assertNotEqual(first.read_bytes(), smooth.read_bytes())
 
 
 class Arguments(Case):

@@ -551,6 +551,12 @@ public node exhaust_system_parameters {
     input primary_flow_rate: k_carb(100.0);
     input audio_volume: 1.0;
     input velocity_decay: 1.0;
+    // Off by default, so that older engines sound as they did; the Mustang turns them on:
+    input limit_port_flow: 0.0; // 1: gas stops flowing between port and collector once their pressures meet
+    input closed_port_end: 0.0; // 1: a shut exhaust valve stops the gas in the port behind it
+    input shared_manifold_volume: 0.0; // 1: a cylinder's `primary_length` delays its sound but adds no volume
+    input pulse_variation: 0.0; // Fluctuation of the flow through an exhaust valve, 0.02 = 2%
+    input pulse_eddy_length: 4.0 * units.cm; // Size of the eddies behind that fluctuation
 }
 
 private node _exhaust_system => __engine_sim__exhaust_system {
@@ -561,6 +567,11 @@ private node _exhaust_system => __engine_sim__exhaust_system {
     input primary_flow_rate [float];
     input audio_volume [float];
     input velocity_decay [float];
+    input limit_port_flow [float];
+    input closed_port_end [float];
+    input shared_manifold_volume [float];
+    input pulse_variation [float];
+    input pulse_eddy_length [float];
     input impulse_response [impulse_response];
     alias output __out [exhaust_system_channel];
 }
@@ -574,6 +585,11 @@ public node exhaust_system {
     input primary_flow_rate: parameters.primary_flow_rate;
     input audio_volume: parameters.audio_volume;
     input velocity_decay: parameters.velocity_decay;
+    input limit_port_flow: parameters.limit_port_flow;
+    input closed_port_end: parameters.closed_port_end;
+    input shared_manifold_volume: parameters.shared_manifold_volume;
+    input pulse_variation: parameters.pulse_variation;
+    input pulse_eddy_length: parameters.pulse_eddy_length;
     input impulse_response;
     alias output __out [_exhaust_system]:
         _exhaust_system(
@@ -584,6 +600,11 @@ public node exhaust_system {
             primary_flow_rate: primary_flow_rate,
             audio_volume: audio_volume,
             velocity_decay: velocity_decay,
+            limit_port_flow: limit_port_flow,
+            closed_port_end: closed_port_end,
+            shared_manifold_volume: shared_manifold_volume,
+            pulse_variation: pulse_variation,
+            pulse_eddy_length: pulse_eddy_length,
             impulse_response: impulse_response
         );
 }
