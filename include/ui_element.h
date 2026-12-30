@@ -2,6 +2,7 @@
 #define ATG_ENGINE_SIM_UI_ELEMENT_H
 
 #include "ui_math.h"
+#include "ui_text_layout.h"
 
 #include "delta.h"
 
@@ -112,6 +113,23 @@ class UiElement {
                 const Bounds &bounds,
                 float height,
                 const Point &ref = Bounds::tm);
+
+        ui_text::MeasureWidth textMeasurer() const;
+        float fitTextHeight(
+                const std::string &s,
+                const Bounds &bounds,
+                float height) const;
+        ui_text::FittedText fitText(
+                const std::string &s,
+                const Bounds &bounds,
+                float height,
+                float minHeight = 0.0f) const;
+        ui_text::FittedPair fitTextPair(
+                const std::string &left,
+                const std::string &right,
+                const Bounds &bounds,
+                float height,
+                float minHeight = 0.0f) const;
 
     protected:
         std::vector<UiElement *> m_children;

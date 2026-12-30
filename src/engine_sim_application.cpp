@@ -183,6 +183,10 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
         exit(EXIT_FAILURE);
     }
 
+    constexpr int MinWindowWidth = 960;
+    constexpr int MinWindowHeight = 540;
+    m_engine.GetGameWindow()->SetMinimumSize(MinWindowWidth, MinWindowHeight);
+
     m_engine.GetDevice()->CreateSubRenderTarget(
         &m_mainRenderTarget,
         m_engine.GetScreenRenderTarget(),

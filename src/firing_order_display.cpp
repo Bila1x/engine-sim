@@ -59,7 +59,13 @@ void FiringOrderDisplay::render() {
     const Bounds title = m_bounds.verticalSplit(1.0f, 0.9f);
     const Bounds body = m_bounds.verticalSplit(0.0f, 0.9f);
 
-    drawCenteredText("Ignition", title.inset(20.0f), 24.0f);
+    const float pad = std::fmin(
+        20.0f,
+        std::fmin(m_bounds.width(), m_bounds.height()) * 0.1f);
+    drawCenteredText(
+        "Ignition",
+        title.inset(pad),
+        std::fmin(24.0f, m_bounds.height() * 0.055f));
 
     const int banks = (m_engine == nullptr)
         ? 0
