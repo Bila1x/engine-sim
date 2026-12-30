@@ -34,6 +34,11 @@ namespace es_script {
             addInput("primary_flow_rate", &m_parameters.primaryFlowRate);
             addInput("audio_volume", &m_parameters.audioVolume);
             addInput("velocity_decay", &m_parameters.velocityDecay);
+            addInput("limit_port_flow", &m_parameters.limitPortFlow);
+            addInput("closed_port_end", &m_parameters.closedPortEnd);
+            addInput("shared_manifold_volume", &m_parameters.sharedManifoldVolume);
+            addInput("pulse_variation", &m_parameters.pulseVariation);
+            addInput("pulse_eddy_length", &m_parameters.pulseEddyLength);
             addInput("impulse_response", &m_impulseResponse, InputTarget::Type::Object);
 
             ObjectReferenceNode<ExhaustSystemNode>::registerInputs();

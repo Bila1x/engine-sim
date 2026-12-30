@@ -349,6 +349,19 @@ void GasSystem::dissipateVelocity(double dt, double timeConstant) {
     m_state.E_k += dE_k;
 }
 
+void GasSystem::matchEndVelocity(double dt, double endVelocity, double strength) {
+    if (n() == 0) return;
+
+    const double rate = strength * c() / m_width;
+    const double s = rate * dt / (1 + rate * dt);
+    const double E_k_bulk = bulkKineticEnergy();
+    m_state.momentum[0] += s * (endVelocity * mass() * m_dx - m_state.momentum[0]);
+    m_state.momentum[1] += s * (endVelocity * mass() * m_dy - m_state.momentum[1]);
+    m_state.E_k += E_k_bulk - bulkKineticEnergy();
+
+    if (m_state.E_k < 0) m_state.E_k = 0;
+}
+
 double GasSystem::flow(const FlowParameters &params) {
     GasSystem *source = nullptr, *sink = nullptr;
     double sourcePressure = 0, sinkPressure = 0;
@@ -396,8 +409,14 @@ double GasSystem::flow(const FlowParameters &params) {
         source->m_chokedFlowLimit,
         source->m_chokedFlowFactorCached);
 
-    const double maxFlow = source->pressureEquilibriumMaxFlow(sink);
-    flow = clamp(flow, 0.0, 0.9 * source->n());
+    double limit = 0.9 * source->n();
+    if (params.limitToEqualPressure && source->n() > 0) {
+        // Each mole takes its share of the static pressure along; the dynamic parts stay as they are
+        const double perMol = source->kineticEnergyPerMol() / (0.5 * source->m_degreesOfFreedom);
+        limit = std::fmin(limit,
+            (sourcePressure - sinkPressure) / (perMol * (1 / source->volume() + 1 / sink->volume())));
+    }
+    flow = clamp(flow, 0.0, limit);
 
     const double fraction = flow / source->n();
     const double fractionVolume = fraction * source->volume();

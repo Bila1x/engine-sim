@@ -9,6 +9,8 @@
 #include "units.h"
 #include "fuel.h"
 
+#include <random>
+
 class Engine;
 class CombustionChamber : public atg_scs::ForceGenerator {
     public:
@@ -93,6 +95,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
     protected:
         double calculateFrictionForce(double v) const;
         void updateCycleStates();
+        double pulseStrength(double dt, double variation, double eddyLength);
 
         double m_intakeFlowRate;
         double m_exhaustFlowRate;
@@ -105,6 +108,12 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_lastTimestepTotalExhaustFlow;
         double m_lastTimestepTotalIntakeFlow;
         double m_exhaustFlow;
+
+        // Turbulence in the exhaust valve's gap. Its own generator leaves rand() to the rest
+        std::mt19937 m_random;
+        std::normal_distribution<double> m_normal;
+        double m_eddies;
+        double m_smoothedEddies;
 
         double m_crankcasePressure;
 

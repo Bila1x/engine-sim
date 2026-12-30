@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <iterator>
+#include <new>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -52,6 +54,21 @@ TEST(SynthesizerTests, SynthesizerSanityCheck) {
     setupStandardSynthesizer(synth);
     synth.destroy();
 }
+
+// The simulator asks for the latency before any audio is rendered. Left to whatever the memory
+// held, it made recordings of the same engine differ between builds.
+TEST(SynthesizerTests, LatencyStartsAtZero) {
+    alignas(Synthesizer) unsigned char memory[sizeof(Synthesizer)];
+    std::fill(std::begin(memory), std::end(memory), 0x55);
+
+    Synthesizer *synth = new (memory) Synthesizer;
+    setupStandardSynthesizer(*synth);
+    EXPECT_EQ(synth->getLatency(), 0.0);
+
+    synth->destroy();
+    synth->~Synthesizer();
+}
+
 /*
 TEST(SynthesizerTests, SynthesizerConversionTest) {
     Synthesizer synth;
