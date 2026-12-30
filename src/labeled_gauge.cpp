@@ -35,11 +35,17 @@ void LabeledGauge::update(float dt) {
 void LabeledGauge::render() {
     drawFrame(m_bounds, 1.0, m_app->getForegroundColor(), m_app->getBackgroundColor());
 
-    const Bounds bounds = m_bounds.inset(m_margin);
-    const Bounds title = bounds.verticalSplit(1.0f, 0.9f);
+    const float margin = std::fmin(
+        m_margin,
+        std::fmin(m_bounds.width(), m_bounds.height()) * 0.1f);
+    const Bounds bounds = m_bounds.inset(margin);
+    Bounds title = bounds.verticalSplit(1.0f, 0.9f);
     const Bounds gaugeBounds = bounds.verticalSplit(0.0f, 0.9f);
 
-    drawCenteredText(m_title, title.inset(10.0f), 24.0f);
+    drawCenteredText(
+        m_title,
+        title.move({ 0.0f, -margin }),
+        std::fmin(24.0f, bounds.height() * 0.24f));
 
     const double value = m_gauge->m_value;
 
@@ -54,8 +60,12 @@ void LabeledGauge::render() {
         Bounds::bm);
 
     m_gauge->m_bounds = gaugeBounds;
+    m_gauge->m_center = { 0.0f, -std::fmin(20.0f, gaugeBounds.height() * 0.222f) };
     m_gauge->setLocalPosition({ 0, 0 });
     m_gauge->m_outerRadius = std::fmin(gaugeBounds.width(), gaugeBounds.height()) / 2.0f;
+    const float tickScale = std::fmin(1.0f, m_gauge->m_outerRadius / 43.0f);
+    m_gauge->m_minorTickLength = 5.0f * tickScale;
+    m_gauge->m_majorTickLength = 10.0f * tickScale;
     m_gauge->m_needleOuterRadius = m_gauge->m_outerRadius * m_needleOuterRadius;
     m_gauge->m_needleInnerRadius = -m_gauge->m_outerRadius * m_needleInnerRadius;
 

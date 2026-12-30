@@ -16,6 +16,7 @@ from unittest import mock
 
 import numpy as np
 from scipy.io import wavfile
+from scipy.signal import butter, sosfiltfilt
 
 import sim
 
@@ -114,6 +115,23 @@ class Record(Case):
             self.assertTrue((self.folder / together / 'spectrograms.png').exists())
             self.assertEqual(*((self.folder / name / 'blip.wav').read_bytes() for name in (together, alone)))
 
+    def test_levelling_waits_for_the_sound(self):
+        # Idle, then a blip at 1.5 s. Uncompressed, the same run shows what gain the levelling applied
+        scenario = self.write('blip.scn', 'start\nwait 2\nrecord\nwait 1.5\nthrottle 0.45 0.12\nwait 0.6\n')
+        audio = {}
+        for name, extra in (('levelled', []), ('plain', ['--compress', 1])):
+            status, output = cli('record', MUSTANG, scenario, '--out', self.folder / name, *extra)
+            self.assertEqual(status, 0, output)
+            rate, samples = wavfile.read(self.folder / name / 'blip.wav')
+            blocks = samples[:len(samples) // (rate // 20) * (rate // 20)].reshape(-1, rate // 20)
+            audio[name] = 10 * np.log10((blocks.astype(float) ** 2).mean(1) + 1e-3)
+        gain, plain = audio['levelled'] - audio['plain'], audio['plain']
+        idle = np.median(gain[10:20])
+        loud = np.argmax(plain > np.median(plain[10:20]) + 12)  # The first 50 ms in which the blip is heard
+        self.assertGreaterEqual(loud, 30)
+        self.assertGreater(gain[20:loud].min(), idle - 4)
+        self.assertLess(gain[np.argmax(plain)], idle - 8)  # Loud parts are still turned down
+
 
 class Compare(Case):
     def tone(self, name, frequency, amplitude, rpm=None, rate=44100):
@@ -156,6 +174,19 @@ class Compare(Case):
         self.assertAlmostEqual(rows['2-1'][0][6], 0, delta=0.1)
         self.assertIn('+6.0 dB on 2', output)
         self.assertIn('no engine orders for 1', output)
+
+    def test_tone(self):
+        # A hum at 300 Hz over noise: it is the sharpest peak, and noise alone has none
+        rate, noise = 44100, np.random.default_rng(0).normal(0, 0.05, 3 * 44100)
+        hum = 0.1 * np.sin(2 * np.pi * 300 * np.arange(len(noise)) / rate)
+        for name, audio in (('noise.wav', noise), ('hum.wav', noise + hum)):
+            wavfile.write(self.folder / name, rate, np.round(audio * 32767).astype(np.int16))
+        _, output = self.rows(self.tone('a.wav', 1000, 0.5), self.folder / 'noise.wav', self.folder / 'hum.wav')
+        self.assertIn('1: brightness centre 1000 Hz', output)
+        (_, _), (_, quiet), (frequency, loud) = re.findall(r'sharpest peaks (\d+) Hz \+(\d+) dB', output)
+        self.assertLess(int(quiet), 5)
+        self.assertAlmostEqual(int(frequency), 300, delta=10)
+        self.assertGreater(int(loud), 15)
 
     def test_range(self):
         path = self.tone('a.wav', 1000, 0.5)
@@ -220,7 +251,9 @@ class Check(Case):
         self.assertProblem('click at 2.(39|40) s')
 
     def test_gap(self):
-        self.audio[int(0.4 * self.rate):int(1.2 * self.rate)] = 0
+        # With faded edges: a hard cut is a click too
+        t = np.arange(len(self.audio)) / self.rate
+        self.audio = np.round(self.audio * np.interp(t, [0.38, 0.4, 1.2, 1.22], [1, 0, 0, 1])).astype(np.int16)
         self.assertProblem('silent from 0.4 to 1.2 s')
 
     def test_dead_engine(self):
@@ -344,6 +377,41 @@ class Runner(Case):
                 status, output = cli('info', self.write('v6.mr', re.sub(call, '', MUSTANG.read_text())))
                 self.assertEqual(status, 1)
                 self.assertIn(f'never calls `{part}`', output)
+
+
+class Idle(Case):
+    def record(self, name, source, idle=1380):
+        """The Mustang idling, by default as fast as the real one it was compared with, with its script changed to this."""
+        engine = self.write(f'{name}.mr', source)
+        shutil.copy(MUSTANG.with_name('v6_exhaust.wav'), self.folder)
+        scenario = self.write(f'{name}.scn', 'start\nwait 5\nrecord\nwait 6\n')
+        audio, log = self.folder / f'{name}.wav', self.folder / f'{name}.csv'
+        result = sim.simulate(engine, '--scenario', scenario, '--idle', idle, '--compress', 1,
+                              '--wav', audio, '--csv', log)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        return audio, np.genfromtxt(log, delimiter=',', names=True)['rpm'].mean()
+
+    def wobble(self, path, rpm):
+        """How much the loudness of the bass swings once per engine cycle."""
+        rate, audio = wavfile.read(path)
+        power = sosfiltfilt(butter(4, (40, 100), 'band', fs=rate, output='sos'), audio.astype(float)) ** 2
+        power = power[rate // 2:-rate // 2]
+        cycle = np.exp(-2j * np.pi * rpm / 120 * np.arange(len(power)) / rate) * np.hanning(len(power))
+        return 2 * abs((power * cycle).sum()) / np.hanning(len(power)).sum() / power.mean()
+
+    def test_bass_is_steady_and_pulses_vary(self):
+        source = MUSTANG.read_text()
+        even, changes = re.subn('pulse_variation: 0.02', 'pulse_variation: 0.0', source)
+        self.assertEqual(changes, 1)
+        with ThreadPoolExecutor(sim.JOBS) as pool:
+            (first, rpm), (second, _), (smooth, _), (faster, faster_rpm) = pool.map(
+                self.record, ('first', 'second', 'even', 'faster'), (source, source, even, source),
+                (1380, 1380, 1380, 2000))
+        self.assertLess(self.wobble(first, rpm), 0.15)
+        # 0.7 without `limit_port_flow`; at idle that swings between 0.07 and 0.31 with the slightest change
+        self.assertLess(self.wobble(faster, faster_rpm), 0.45)
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        self.assertNotEqual(first.read_bytes(), smooth.read_bytes())
 
 
 class Arguments(Case):

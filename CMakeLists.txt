@@ -93,6 +93,7 @@ add_library(engine-sim STATIC
     src/synthesizer.cpp
     src/throttle.cpp
     src/transmission.cpp
+    src/ui_text_layout.cpp
     src/utilities.cpp
     src/valvetrain.cpp
     src/vehicle.cpp
@@ -142,6 +143,7 @@ add_library(engine-sim STATIC
     include/synthesizer.h
     include/throttle.h
     include/transmission.h
+    include/ui_text_layout.h
     include/units.h
     include/utilities.h
     include/valvetrain.h
@@ -354,10 +356,12 @@ enable_testing()
 add_executable(engine-sim-test
     # Source files
     test/car_list_tests.cpp
+    test/combustion_chamber_tests.cpp
     test/controller_mapping_tests.cpp
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp
+    test/ui_text_layout_tests.cpp
 )
 
 if (PIRANHA_ENABLED)

@@ -259,6 +259,42 @@ void UiElement::drawBox(const Bounds &bounds, const ysVector &fillColor) {
     m_app->drawGenerated(body, 0x11, m_app->getShaders()->GetUiFlags());
 }
 
+ui_text::MeasureWidth UiElement::textMeasurer() const {
+    return [this](const std::string &text, float h) {
+        return m_app->getTextRenderer()->CalculateWidth(text, h);
+    };
+}
+
+float UiElement::fitTextHeight(
+        const std::string &s,
+        const Bounds &bounds,
+        float height) const
+{
+    const float maxWidth = unitsToPixels(getRenderBounds(bounds)).width();
+    return ui_text::fitText(s, height, maxWidth, textMeasurer()).height;
+}
+
+ui_text::FittedText UiElement::fitText(
+        const std::string &s,
+        const Bounds &bounds,
+        float height,
+        float minHeight) const
+{
+    const float maxWidth = unitsToPixels(getRenderBounds(bounds)).width();
+    return ui_text::fitText(s, height, maxWidth, textMeasurer(), minHeight);
+}
+
+ui_text::FittedPair UiElement::fitTextPair(
+        const std::string &left,
+        const std::string &right,
+        const Bounds &bounds,
+        float height,
+        float minHeight) const
+{
+    const float maxWidth = unitsToPixels(getRenderBounds(bounds)).width();
+    return ui_text::fitTextPair(left, right, height, maxWidth, textMeasurer(), minHeight);
+}
+
 void UiElement::drawText(
         const std::string &s,
         const Bounds &bounds,
@@ -267,6 +303,7 @@ void UiElement::drawText(
 {
     const Bounds renderBounds = unitsToPixels(getRenderBounds(bounds));
     const Point origin = renderBounds.getPosition(ref);
+    height = fitTextHeight(s, bounds, height);
 
     m_app->getTextRenderer()->RenderText(
             s, origin.x, origin.y - height / 4, height);
@@ -281,6 +318,7 @@ void UiElement::drawAlignedText(
 {
     const Bounds renderBounds = unitsToPixels(getRenderBounds(bounds));
     const Point origin = renderBounds.getPosition(ref);
+    height = fitTextHeight(s, bounds, height);
 
     const float textWidth = m_app->getTextRenderer()->CalculateWidth(s, height);
     const float textHeight = height;
@@ -304,6 +342,7 @@ void UiElement::drawCenteredText(
 {
     const Bounds renderBounds = unitsToPixels(getRenderBounds(bounds));
     const Point origin = renderBounds.getPosition(ref);
+    height = fitTextHeight(s, bounds, height);
 
     const float width = m_app->getTextRenderer()->CalculateWidth(s, height);
     m_app->getTextRenderer()->RenderText(

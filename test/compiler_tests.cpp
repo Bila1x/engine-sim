@@ -32,14 +32,21 @@ es_script::Compiler::Output run(const std::string &source, std::string *problems
     return output;
 }
 
-// The problems logged for the Mustang without this part of its script. Its engine must not be built.
-std::string problemsWithout(const std::string &part) {
+// The Mustang's script with this part of it replaced
+std::string mustangWith(const std::string &part, const std::string &replacement) {
     std::ifstream file(ENGINE_SIM_TEST_ROOT "/cars/s197-mustang/v6.mr");
     std::string source{ std::istreambuf_iterator<char>(file), {} };
 
     const size_t at = source.find(part);
     EXPECT_NE(at, std::string::npos) << part;
-    if (at != std::string::npos) source.erase(at, part.size());
+    if (at != std::string::npos) source.replace(at, part.size(), replacement);
+
+    return source;
+}
+
+// The problems logged for the Mustang without this part of its script. Its engine must not be built.
+std::string problemsWithout(const std::string &part) {
+    const std::string source = mustangWith(part, "");
 
     std::string problems;
     EXPECT_EQ(run(source + "\nmain()\n", &problems).engine, nullptr);
@@ -117,4 +124,21 @@ TEST(CompilerTests, NamesTheCylinderWithoutARodJournal) {
     EXPECT_NE(
         problems.find("`add_rod_journal` for cylinder 3 of cylinder bank 2 of 2"),
         std::string::npos) << problems;
+}
+
+// `primary_length` then only delays the sound: cylinders at different distances breathe alike
+TEST(CompilerTests, SharedManifoldVolumeEvensOutThePorts) {
+    const std::string setting = "shared_manifold_volume: 1.0";
+    const auto portVolume = [](const es_script::Compiler::Output &output, int cylinder) {
+        return output.engine->getChamber(cylinder)->m_exhaustRunnerAndPrimary.volume();
+    };
+
+    const auto separate = run(mustangWith(setting, "shared_manifold_volume: 0.0") + "\nmain()\n");
+    ASSERT_NE(separate.engine, nullptr);
+    EXPECT_GT(portVolume(separate, 0), 1.1 * portVolume(separate, 2));
+
+    const auto shared = run(mustangWith(setting, setting) + "\nmain()\n");
+    ASSERT_NE(shared.engine, nullptr);
+    EXPECT_DOUBLE_EQ(portVolume(shared, 0), portVolume(shared, 2));
+    EXPECT_DOUBLE_EQ(portVolume(shared, 2), portVolume(separate, 2));
 }

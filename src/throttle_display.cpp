@@ -30,9 +30,15 @@ void ThrottleDisplay::render() {
 
     drawFrame(m_bounds, 1.0, m_app->getForegroundColor(), m_app->getBackgroundColor());
 
-    const Bounds bounds = m_bounds.inset(10.0f);
-    const Bounds title = bounds.verticalSplit(1.0f, 0.9f);
-    drawCenteredText("THROTTLE", title.inset(10.0f), 24.0f);
+    const float pad = std::fmin(
+        10.0f,
+        std::fmin(m_bounds.width(), m_bounds.height()) * 0.1f);
+    const Bounds bounds = m_bounds.inset(pad);
+    Bounds title = bounds.verticalSplit(1.0f, 0.9f);
+    drawCenteredText(
+        "THROTTLE",
+        title.move({ 0.0f, -pad }),
+        std::fmin(24.0f, bounds.height() * 0.24f));
 
     const Bounds mainDrawArea = bounds.verticalSplit(0.05f, 0.9f);
     renderThrottle(mainDrawArea);

@@ -10,12 +10,22 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
 - **Differentiation is built in** (`hf_gain`), and it stands in for radiation from the
   tailpipe. An impulse response that includes radiation too comes out far too bright.
 - **`noise: 1.0`** multiplies the undifferentiated part of the signal by random noise, so
-  the tones you hear come almost entirely from the differentiated part.
+  the tones you hear come almost entirely from the differentiated part. Lowering
+  `hf_gain` lets more of that noise through, but it is only there while a pulse passes, so it
+  chuffs with every firing, and it is too loud at idle. For the steady rush of a real exhaust,
+  keep `hf_gain` at 0.01, raise the response around 1-2 kHz and smear it above 500 Hz, as
+  `cars/s197-mustang/v6_exhaust.py` does.
 - **Input is low-passed at 1.9 kHz**, so the response's shape above ~2 kHz hardly matters.
 - **Level falls with 1 / length^2**, length being the system's plus the cylinder's
   `primary_length`. That doesn't happen inside a pipe: compensate with `audio_volume`.
 - **Pulses travel at 343 m/s.** Hot exhaust is nearer 600, so scale real pipe lengths by
   about 0.57 wherever timing differences matter.
+- **The gas in the ports needs help**, or cylinders end up at different pressures and the bass lurches
+  once per engine cycle. In `exhaust_system`, `limit_port_flow`, `closed_port_end` and
+  `shared_manifold_volume` at 1.0 fix that, and `pulse_variation` breaks up the hum they uncover. All
+  are off by default, which keeps older engines as they were. With them on, set `sound_attenuation`
+  again, also after copying the Mustang: it has to even out only the 1 / length^2, so
+  ((`length` + `primary_length`) / `length`)^2 for each cylinder.
 - **Delays assume `simulation_frequency: 10000`.** Any other rate shifts them.
 - **Responses are cut** to 10,000 samples, and trailing samples below 100 are dropped.
 - **The app's leveler pumps and clips.** Its peak decays with a 23 ms time constant, losing
@@ -37,6 +47,22 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
   so the cabin isn't quieter, only duller.
 - Measure engine orders in the crank-angle domain, as `./sim record` does for `dyno_pull`.
   A plain FFT smears them while the revs change.
+
+## Matching a real car
+
+From many attempts on the Mustang V6. What was tried is in one comment on
+[PR 10](https://github.com/Bila1x/engine-sim/pull/10); keep that updated instead of adding logs here.
+
+- **Keep the version in use now in every comparison.** Nine mock-ups were ranked against each other
+  before anyone noticed that all were worse than the original.
+- **Change one thing at a time**, through the simulator's own synthesizer. An imitation of it in
+  Python sounded different.
+- **Fitted filters hide wrong parts.** Correcting a part can then sound worse until the filter goes.
+- **Match the car the user has**, not clips from the web: those had made the hiss far too loud.
+- **Pure tones give the simulation away.** Above the firing note a real engine is irregular; an
+  exhaust response can't add that.
+- **A steady idle sharpens the tones** in the measurements. Letting the idle wander by 30 rpm, which
+  the runner can't do, took the Mustang's peak near 315 Hz from 8 dB above its surroundings to 6.
 
 ## New sound sources
 
@@ -82,7 +108,8 @@ engine sounds right.
   at least 30 fps is assumed: below that, time slows down and the sound gets gaps. So
   `RT/DT` has to stay well under 100 to leave room for drawing.
 - The Mustang measured 83 to 96 on a Core Ultra laptop held at 1.7 GHz by power saving, at
-  25 to 33 fps. Compiler flags made no difference.
+  25 to 33 fps, before it used the `exhaust_system` settings from `limit_port_flow` on. Those take
+  5 to 7% longer, so it may pass 100 there now. Compiler flags made no difference.
 - To check it without a screen or speakers: run it in a container under Xvfb, or headless
   Weston with Xwayland for the GPU, press keys with `xdotool`, and set
   `SDL_AUDIODRIVER=disk` with `SDL_DISKAUDIOFILE` (SDL 3: `SDL_AUDIO_DISK_OUTPUT_FILE`) to

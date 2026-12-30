@@ -46,34 +46,34 @@ void InfoCluster::render() {
     Grid titleSplit;
     titleSplit.h_cells = 1;
     titleSplit.v_cells = 3;
+    const float titleScale = std::fmin(1.0f, titleBounds.height() / 120.0f);
+    const float titlePad = 10.0f * titleScale;
     drawAlignedText(
         "ENGINE SIMULATOR",
-        titleSplit.get(titleBounds, 0, 0).inset(10.0f).move({ 0.0f, -21.0f }),
-        42.0f,
+        titleSplit.get(titleBounds, 0, 0).inset(titlePad).move({ 0.0f, -21.0f * titleScale }),
+        42.0f * titleScale,
         Bounds::bl,
         Bounds::bl);
     drawAlignedText(
         "YOUTUBE/ANGETHEGREAT",
-        titleSplit.get(titleBounds, 0, 1).inset(10.0f).move({ 0.0f, 5.0f }),
-        24.0f,
+        titleSplit.get(titleBounds, 0, 1).inset(titlePad).move({ 0.0f, 5.0f * titleScale }),
+        24.0f * titleScale,
         Bounds::tl,
         Bounds::tl);
     drawAlignedText(
         "BUILD: v" + EngineSimApplication::getBuildVersion() + " // " __DATE__,
-        titleSplit.get(titleBounds, 0, 2).inset(10.0f).move({ 0.0f, 10.0f }),
-        16.0f,
+        titleSplit.get(titleBounds, 0, 2).inset(titlePad).move({ 0.0f, 10.0f * titleScale }),
+        16.0f * titleScale,
         Bounds::tl,
         Bounds::tl);
 
     const Bounds engineInfoBounds = grid.get(m_bounds, 0, 2, 6, 1);
     drawFrame(engineInfoBounds, 1.0f, m_app->getForegroundColor(), m_app->getBackgroundColor());
 
-    drawAlignedText(
-        (m_engine != nullptr) ? m_engine->getName() : "<NO ENGINE>",
-        engineInfoBounds.inset(10.0f),
-        24.0f,
-        Bounds::lm,
-        Bounds::lm);
+    const float infoPad = std::fmin(10.0f, engineInfoBounds.height() * 0.18f);
+    const Bounds engineInfoInner = engineInfoBounds.inset(infoPad);
+    const float infoTargetHeight = std::fmin(24.0f, engineInfoInner.height());
+    const std::string engineName = (m_engine != nullptr) ? m_engine->getName() : "<NO ENGINE>";
 
     std::stringstream ss;
     if (m_engine != nullptr) {
@@ -92,20 +92,43 @@ void InfoCluster::render() {
         ss << "N/A";
     }
 
-    drawAlignedText(
+    const ui_text::FittedPair engineRow = fitTextPair(
+        engineName,
         ss.str(),
-        engineInfoBounds.inset(10.0f),
-        24.0f,
+        engineInfoInner,
+        infoTargetHeight,
+        std::fmin(12.0f, infoTargetHeight));
+
+    drawAlignedText(
+        engineRow.left.text,
+        engineInfoInner,
+        engineRow.left.height,
+        Bounds::lm,
+        Bounds::lm);
+
+    drawAlignedText(
+        engineRow.right.text,
+        engineInfoInner,
+        engineRow.right.height,
         Bounds::rm,
         Bounds::rm);
 
     const Bounds infoMessagesBounds = grid.get(m_bounds, 0, 3, 6, 1);
     drawFrame(infoMessagesBounds, 1.0f, m_app->getForegroundColor(), m_app->getBackgroundColor());
 
-    drawAlignedText(
+    const float msgPad = std::fmin(10.0f, infoMessagesBounds.height() * 0.18f);
+    const Bounds infoMessagesInner = infoMessagesBounds.inset(msgPad);
+    const float msgTargetHeight = std::fmin(24.0f, infoMessagesInner.height());
+    const ui_text::FittedText fittedMessage = fitText(
         m_logMessage,
-        infoMessagesBounds.inset(10.0f),
-        24.0f,
+        infoMessagesInner,
+        msgTargetHeight,
+        std::fmin(12.0f, msgTargetHeight));
+
+    drawAlignedText(
+        fittedMessage.text,
+        infoMessagesInner,
+        fittedMessage.height,
         Bounds::lm,
         Bounds::lm);
 }

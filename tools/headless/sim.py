@@ -447,7 +447,15 @@ def compare(options):
         f, power = welch(audio, rate, nperseg=min(len(audio), int(length)), detrend=False)
         return f, power * f[1]
 
-    loudness, octave_levels, order_levels = [], [], []
+    def peaks(f, power):
+        # How far each twelfth of an octave stands above the median of the octave around it
+        centres = 150 * 2 ** (np.arange(-6, 51) / 12)
+        bands = np.array([level(power[(f >= c * 2 ** (-1 / 24)) & (f < max(
+            c * 2 ** (1 / 24), c * 2 ** (-1 / 24) + 1.05 * f[1]))].mean()) for c in centres])
+        above = {c: bands[i] - np.median(bands[i - 6:i + 7]) for i, c in enumerate(centres) if 6 <= i < 51}
+        return sorted(above.items(), key=lambda peak: -peak[1])[:3]
+
+    loudness, octave_levels, order_levels, tones = [], [], [], []
     for number, (path, start, end) in enumerate(options.recordings, 1):
         rate, audio, rpm = excerpt(path, start, end)
         speed = f', {rpm.min():.0f}-{rpm.max():.0f} rpm' if rpm is not None else ''
@@ -459,6 +467,10 @@ def compare(options):
             (square + 107.7 ** 2) * (square + 737.9 ** 2)))
         loudness.append(level((power * weight ** 2).sum()))
         octave_levels.append([level(power[(f >= c / 2 ** 0.5) & (f < c * 2 ** 0.5)].sum()) for c in octaves])
+        heard = power[1:] * weight[1:] ** 2
+        centre = np.exp((heard * np.log(f[1:])).sum() / max(heard.sum(), 1e-30))
+        tones.append(f'brightness centre {centre:.0f} Hz' + (', sharpest peaks ' + ', '.join(
+            f'{c:.0f} Hz {above:+.0f} dB' for c, above in peaks(f, power)) if len(audio) >= 2 * rate else ''))
 
         if rpm is None or rpm.min() < 60:
             order_levels.append(None)
@@ -495,6 +507,9 @@ def compare(options):
         if row is None:
             print(f'no engine orders for {number}: they take a .csv beside it with `time_s` and `rpm`, '
                   'and 10 revolutions without a stop')
+    print('\ntone: the A-weighted centre of the spectrum, and peaks from 150 to 2700 Hz over their surroundings')
+    for number, tone in enumerate(tones, 1):
+        print(f'{number:>5}: {tone}')
 
 
 # --- test
@@ -605,14 +620,14 @@ def main():
     command.add_argument('--listener', choices=('outside', 'cabin', 'both'), default='outside',
                          help="where to listen from: outside (default), the driver's seat, or both at once, "
                               'with the cabin in a second folder ending in _cabin')
-    command.add_argument('--compress', type=float, default=3, help='level compression; 1 = none (default 3)')
+    command.add_argument('--compress', type=float, default=2, help='level compression; 1 = none (default 2)')
     command.add_argument('--idle', type=float, help='idle controller speed (default 12%% of redline)')
 
     command = add('check', check, 'measure existing recordings and flag silence, clicks and skipped gears; '
                   'docs/simulator-notes.md says what this can miss')
     command.add_argument('directory')
 
-    command = add('compare', compare, 'loudness, octave bands and engine orders of recordings, against the first',
+    command = add('compare', compare, 'loudness, octave bands, engine orders and tone of recordings, against the first',
                   formatter_class=argparse.RawDescriptionHelpFormatter,
                   epilog='any WAV will do, such as a clip of a real car. Engine orders also need FILE.csv, with\n'
                          'columns time_s and rpm. Recordings by ./sim are compressed and normalised one by one:\n'

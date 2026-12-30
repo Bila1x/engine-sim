@@ -386,7 +386,14 @@ void OscilloscopeCluster::renderScope(
         Bounds focusBody = focusBounds;
         focusTitle.m1 += Point(0.0f, 24.0f + 15.0f);
 
-        drawText(title, focusTitle.inset(20.0f), 24.0f, Bounds::tl);
+        const float pad = std::fmin(
+            20.0f,
+            std::fmin(focusTitle.width(), focusTitle.height()) * 0.08f);
+        drawText(
+            title,
+            focusTitle.inset(pad),
+            std::fmin(24.0f, focusTitle.height() * 0.14f),
+            Bounds::tl);
     }
 
     osc->m_bounds = bounds;

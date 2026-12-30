@@ -248,50 +248,35 @@ private:
     int m_clippedFrames = 0;
 };
 
-// Slow, zero-latency compression (like a camera's auto level) and peak normalization.
+// Automatic level control, like a phone's, and peak normalization. It reacts only to sound
+// that has already played: looking ahead made idle fade out before every rev.
 // ratio 1 keeps the simulated dynamics, where idle is ~40 dB below full throttle.
 std::vector<int16_t> master(const std::vector<float> &audio, double ratio) {
     constexpr int Block = AudioRate / 50;
-    constexpr int Reach = 8; // Blocks each side: 160 ms
+    const double turnDown = 1 - std::exp(-0.020 / 0.050), recover = 1 - std::exp(-0.020 / 0.150);
     const int blocks = int(audio.size() / Block) + 1;
 
-    std::vector<double> level(blocks), held(blocks), smooth(blocks);
-    double loudest = -200;
+    std::vector<double> power(blocks), level(blocks);
     for (int b = 0; b < blocks; ++b) {
-        double sum = 0;
         const size_t end = std::min(audio.size(), size_t(b + 1) * Block);
-        for (size_t i = size_t(b) * Block; i < end; ++i) sum += double(audio[i]) * audio[i];
-        level[b] = 10 * std::log10(sum / Block + 1e-20);
-        loudest = std::max(loudest, level[b]);
+        for (size_t i = size_t(b) * Block; i < end; ++i) power[b] += double(audio[i]) * audio[i] / Block;
     }
 
-    // Hold each peak for as far as the smoothing reaches, so that the gain is already
-    // down when a loud passage starts.
+    const double loudest = *std::max_element(power.begin(), power.end()) + 1e-20;
+    double heard = 0;
     for (int b = 0; b < blocks; ++b) {
-        held[b] = loudest - 50; // Don't lift silence
-        for (int k = std::max(0, b - Reach); k <= std::min(blocks - 1, b + Reach); ++k) {
-            held[b] = std::max(held[b], level[k]);
-        }
-    }
-
-    for (int b = 0; b < blocks; ++b) {
-        double sum = 0, weight = 0;
-        for (int k = -Reach; k <= Reach; ++k) {
-            if (b + k < 0 || b + k >= blocks) continue;
-            const double w = 1 + std::cos(constants::pi * k / (Reach + 1));
-            sum += w * held[b + k];
-            weight += w;
-        }
-        smooth[b] = sum / weight;
+        const double now = std::max(power[b], loudest * 1e-5); // Don't lift silence
+        if (b == 0) heard = now;
+        level[b] = 10 * std::log10(heard / loudest); // Of the blocks before this one
+        heard += (now - heard) * (now > heard ? turnDown : recover);
     }
 
     std::vector<double> out(audio.size());
     double peak = 1e-20;
     for (size_t i = 0; i < audio.size(); ++i) {
-        const double at = std::max(0.0, double(i) / Block - 0.5);
-        const int b = std::min(int(at), blocks - 1), next = std::min(b + 1, blocks - 1);
-        const double db = smooth[b] + (smooth[next] - smooth[b]) * (at - b);
-        out[i] = audio[i] * std::pow(10, (loudest - db) * (1 - 1 / ratio) / 20);
+        const int b = int(i / Block), before = std::max(0, b - 1);
+        const double db = level[before] + (level[b] - level[before]) * (i % Block) / Block;
+        out[i] = audio[i] * std::pow(10, -db * (1 - 1 / ratio) / 20);
         peak = std::max(peak, std::abs(out[i]));
     }
 
@@ -628,7 +613,7 @@ const char *Usage =
     "  --scenario FILE       run a scenario (see tools/headless/scenarios/README.md)\n"
     "  --wav FILE            write the audio\n"
     "  --csv FILE            write telemetry\n"
-    "  --compress RATIO      level compression; 1 = none (default 3)\n"
+    "  --compress RATIO      level compression; 1 = none (default 2)\n"
     "  --cabin               listen from the driver's seat instead of outside\n"
     "  --idle RPM            speed held by the idle controller (default 12% of redline)\n"
     "With no --dyno or --scenario, prints the engine's basic figures.\n";
@@ -638,7 +623,7 @@ const char *Usage =
 int main(int argc, char **argv) {
     std::string engine, scenario, wav, csv;
     double dyno[3] = {0, 0, 0};
-    double ratio = 3, idle = 0;
+    double ratio = 2, idle = 0;
     bool cabin = false;
 
     try {

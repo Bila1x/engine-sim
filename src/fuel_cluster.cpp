@@ -27,11 +27,17 @@ void FuelCluster::update(float dt) {
 }
 
 void FuelCluster::render() {
-    const Bounds bounds = m_bounds.inset(10.0f);
-    const Bounds title = bounds.verticalSplit(1.0f, 0.9f);
+    const float pad = std::fmin(
+        10.0f,
+        std::fmin(m_bounds.width(), m_bounds.height()) * 0.1f);
+    const Bounds bounds = m_bounds.inset(pad);
+    Bounds title = bounds.verticalSplit(1.0f, 0.9f);
     const Bounds bodyBounds = bounds.verticalSplit(0.0f, 0.9f);
 
-    drawCenteredText("FUEL", title.inset(10.0f), 24.0f);
+    drawCenteredText(
+        "FUEL",
+        title.move({ 0.0f, -pad }),
+        std::fmin(24.0f, bounds.height() * 0.24f));
 
     Grid grid;
     grid.h_cells = 1;
@@ -43,7 +49,11 @@ void FuelCluster::render() {
     ss << " L";
 
     const Bounds totalFuelLiters = grid.get(bodyBounds, 0, 1, 1, 2);
-    drawText(ss.str(), totalFuelLiters, 32.0f, Bounds::lm);
+    drawText(
+        ss.str(),
+        totalFuelLiters,
+        std::fmin(32.0f, totalFuelLiters.height() * 0.85f),
+        Bounds::lm);
 
     ss = std::stringstream();
     ss << std::setprecision(3) << std::fixed;
@@ -51,7 +61,11 @@ void FuelCluster::render() {
     ss << " gal";
 
     const Bounds totalFuelGallons = grid.get(bodyBounds, 0, 3, 1, 1);
-    drawText(ss.str(), totalFuelGallons, 16.0f, Bounds::lm);
+    drawText(
+        ss.str(),
+        totalFuelGallons,
+        std::fmin(16.0f, totalFuelGallons.height() * 0.85f),
+        Bounds::lm);
 
     const double fuelConsumed = getTotalVolumeFuelConsumed();
     const double fuelConsumed_gallons = units::convert(fuelConsumed, units::gal);
@@ -61,7 +75,11 @@ void FuelCluster::render() {
     ss << "$" << 4.761 * fuelConsumed_gallons << " USD";
 
     const Bounds costUSD = grid.get(bodyBounds, 0, 4);
-    drawText(ss.str(), costUSD, 16.0f, Bounds::lm);
+    drawText(
+        ss.str(),
+        costUSD,
+        std::fmin(16.0f, costUSD.height() * 0.85f),
+        Bounds::lm);
 
     const double travelledDistance = (m_simulator->getVehicle() != nullptr)
         ? m_simulator->getVehicle()->getTravelledDistance()
@@ -73,7 +91,11 @@ void FuelCluster::render() {
     ss << mpg << " MPG";
 
     const Bounds mpgBounds = grid.get(bodyBounds, 0, 6);
-    drawText(ss.str(), mpgBounds, 16.0f, Bounds::lm);
+    drawText(
+        ss.str(),
+        mpgBounds,
+        std::fmin(16.0f, mpgBounds.height() * 0.85f),
+        Bounds::lm);
 
     const double lp100km = (travelledDistance != 0)
         ? units::convert(fuelConsumed, units::L)
@@ -85,7 +107,11 @@ void FuelCluster::render() {
     ss << ((lp100km > 100.0) ? 100.0 : lp100km) << " L/100 KM";
 
     const Bounds lp100kmBounds = grid.get(bodyBounds, 0, 7);
-    drawText(ss.str(), lp100kmBounds, 12.0f, Bounds::lm);
+    drawText(
+        ss.str(),
+        lp100kmBounds,
+        std::fmin(12.0f, lp100kmBounds.height() * 0.85f),
+        Bounds::lm);
 
     UiElement::render();
 }
