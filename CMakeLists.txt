@@ -343,6 +343,7 @@ enable_testing()
 add_executable(engine-sim-test
     # Source files
     test/car_list_tests.cpp
+    test/combustion_chamber_tests.cpp
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp

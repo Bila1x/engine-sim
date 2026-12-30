@@ -77,7 +77,8 @@ class GasSystem {
         void dissipateVelocity(double dt, double timeConstant);
 
         // For a pipe: pulls its gas towards the speed of what enters at one end, as a pressure
-        // wave from there would. A strength of 1 takes the time that sound needs to cross it.
+        // wave from there would. With a strength of 1, the difference falls to 1 / e in the time
+        // that sound needs to cross it.
         void matchEndVelocity(double dt, double endVelocity, double strength);
 
         static double flow(const FlowParameters &params);

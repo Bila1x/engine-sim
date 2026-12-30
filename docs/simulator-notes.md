@@ -24,7 +24,8 @@ The audio is each cylinder's exhaust-runner pressure, delayed, summed per
   once per engine cycle. In `exhaust_system`, `limit_port_flow`, `closed_port_end` and
   `shared_manifold_volume` at 1.0 fix that, and `pulse_variation` breaks up the hum they uncover. All
   are off by default, which keeps older engines as they were. With them on, set `sound_attenuation`
-  again: it has to even out only the 1 / length^2.
+  again, also after copying the Mustang: it has to even out only the 1 / length^2, so
+  ((`length` + `primary_length`) / `length`)^2 for each cylinder.
 - **Delays assume `simulation_frequency: 10000`.** Any other rate shifts them.
 - **Responses are cut** to 10,000 samples, and trailing samples below 100 are dropped.
 - **The app's leveler pumps and clips.** Its peak decays with a 23 ms time constant, losing
@@ -107,7 +108,8 @@ engine sounds right.
   at least 30 fps is assumed: below that, time slows down and the sound gets gaps. So
   `RT/DT` has to stay well under 100 to leave room for drawing.
 - The Mustang measured 83 to 96 on a Core Ultra laptop held at 1.7 GHz by power saving, at
-  25 to 33 fps. Compiler flags made no difference.
+  25 to 33 fps, before it used the `exhaust_system` settings from `limit_port_flow` on. Those take
+  5 to 7% longer, so it may pass 100 there now. Compiler flags made no difference.
 - To check it without a screen or speakers: run it in a container under Xvfb, or headless
   Weston with Xwayland for the GPU, press keys with `xdotool`, and set
   `SDL_AUDIODRIVER=disk` with `SDL_DISKAUDIOFILE` (SDL 3: `SDL_AUDIO_DISK_OUTPUT_FILE`) to

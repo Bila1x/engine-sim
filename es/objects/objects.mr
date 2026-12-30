@@ -552,9 +552,9 @@ public node exhaust_system_parameters {
     input audio_volume: 1.0;
     input velocity_decay: 1.0;
     // Off by default, so that older engines sound as they did; the Mustang turns them on:
-    input limit_port_flow: 0.0; // 1: gas stops flowing between port and collector once their pressures meet
-    input closed_port_end: 0.0; // 1: a shut exhaust valve stops the gas in the port behind it
-    input shared_manifold_volume: 0.0; // 1: a cylinder's `primary_length` delays its sound but adds no volume
+    input limit_port_flow: 0.0; // On unless 0: gas stops flowing between port and collector once their pressures meet
+    input closed_port_end: 0.0; // Strength, 1 = as in a real pipe: a shut exhaust valve stops the gas in the port behind it
+    input shared_manifold_volume: 0.0; // On unless 0: a cylinder's `primary_length` delays its sound but adds no volume
     input pulse_variation: 0.0; // Fluctuation of the flow through an exhaust valve, 0.02 = 2%
     input pulse_eddy_length: 4.0 * units.cm; // Size of the eddies behind that fluctuation
 }

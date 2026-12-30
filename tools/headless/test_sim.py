@@ -380,13 +380,13 @@ class Runner(Case):
 
 
 class Idle(Case):
-    def record(self, name, source):
-        """The Mustang idling as fast as the real one it was compared with, with its script changed to this."""
+    def record(self, name, source, idle=1380):
+        """The Mustang idling, by default as fast as the real one it was compared with, with its script changed to this."""
         engine = self.write(f'{name}.mr', source)
         shutil.copy(MUSTANG.with_name('v6_exhaust.wav'), self.folder)
         scenario = self.write(f'{name}.scn', 'start\nwait 5\nrecord\nwait 6\n')
         audio, log = self.folder / f'{name}.wav', self.folder / f'{name}.csv'
-        result = sim.simulate(engine, '--scenario', scenario, '--idle', 1380, '--compress', 1,
+        result = sim.simulate(engine, '--scenario', scenario, '--idle', idle, '--compress', 1,
                               '--wav', audio, '--csv', log)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         return audio, np.genfromtxt(log, delimiter=',', names=True)['rpm'].mean()
@@ -404,9 +404,12 @@ class Idle(Case):
         even, changes = re.subn('pulse_variation: 0.02', 'pulse_variation: 0.0', source)
         self.assertEqual(changes, 1)
         with ThreadPoolExecutor(sim.JOBS) as pool:
-            (first, rpm), (second, _), (smooth, _) = pool.map(
-                self.record, ('first', 'second', 'even'), (source, source, even))
+            (first, rpm), (second, _), (smooth, _), (faster, faster_rpm) = pool.map(
+                self.record, ('first', 'second', 'even', 'faster'), (source, source, even, source),
+                (1380, 1380, 1380, 2000))
         self.assertLess(self.wobble(first, rpm), 0.15)
+        # 0.7 without `limit_port_flow`; at idle that swings between 0.07 and 0.31 with the slightest change
+        self.assertLess(self.wobble(faster, faster_rpm), 0.45)
         self.assertEqual(first.read_bytes(), second.read_bytes())
         self.assertNotEqual(first.read_bytes(), smooth.read_bytes())
 

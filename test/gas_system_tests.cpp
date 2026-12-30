@@ -864,7 +864,7 @@ TEST(GasSystemTests, LimitedFlowCountsTheGasSpeed) {
     EXPECT_GT(GasSystem::flow(params), 0.0);
 }
 
-// A wave crosses the pipe in length / c, and stops the gas behind a shut valve by then
+// Behind a shut valve the gas slows to 1 / e of its speed in the time a wave needs to cross the pipe
 TEST(GasSystemTests, ClosedEndStopsTheGas) {
     constexpr double length = units::distance(20.0, units::cm);
     GasSystem port;

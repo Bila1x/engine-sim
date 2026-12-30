@@ -36,7 +36,8 @@ less than the clips.
   clips fell by 1300 to 1700. Real cars may owe part of that to their throttle control, so the
   inertia may be too high.
 - In the simulation too: the `exhaust_system` settings from `limit_port_flow` on, which took the
-  bass's wobble once per engine cycle at idle from 60% to 6-7%, against 7-9% in the 2007 car. The 2% by
+  bass's wobble once per engine cycle from 60% to 6-7%, against 7-9% in the 2007 car. All at the idle that
+  car was recorded at, about 1250 rpm: `./sim record cars/s197-mustang/v6.mr idle --idle 1380`. The 2% by
   which the pulses vary is an estimate, picked by measurement and then by ear.
 - As filters on top of the exhaust model (`v6_exhaust.py`): `fitted`, an equalizer curve, and
   `smear`, which turns noise that chuffs with every firing into a steady rush. Neither stands for
