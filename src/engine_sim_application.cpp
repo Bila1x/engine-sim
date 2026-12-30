@@ -217,6 +217,9 @@ void EngineSimApplication::initialize(void *instance, ysContextObject::DeviceAPI
     m_geometryGenerator.initialize(100000, 200000);
 
     initialize();
+
+    loadControllerMapping(userFolder("XDG_CONFIG_HOME", ".config"));
+    m_gameController.initialize();
 }
 
 void EngineSimApplication::initialize() {
@@ -293,6 +296,11 @@ void EngineSimApplication::process(float frame_dt) {
     }
     else if (processKeyDown(ysKey::Code::F3)) {
         m_displayAngle = 0.0f;
+    }
+
+    const float controllerView = getControllerAxis(ControllerMapping::Action::ViewRotate);
+    if (controllerView != 0.0f) {
+        m_displayAngle += controllerView * frame_dt * 1.5f;
     }
 
     m_simulator->setSimulationSpeed(speed);
@@ -445,6 +453,16 @@ void EngineSimApplication::run() {
 
         if (!m_engine.IsOpen()) break;
 
+        m_gameController.update();
+        if (m_gameController.justConnected()) {
+            m_infoCluster->setLogMessage(m_controllerMappingWarned
+                ? "CONTROLLER CONNECTED. MAPPING PROBLEMS: SEE TERMINAL"
+                : "CONTROLLER CONNECTED: " + m_gameController.getName());
+        }
+        else if (m_gameController.justDisconnected()) {
+            m_infoCluster->setLogMessage("CONTROLLER DISCONNECTED");
+        }
+
         processCarListInput();
         if (loading) m_carList.finishLoading(loaded ? "" : ScriptErrorMessage);
 
@@ -452,17 +470,19 @@ void EngineSimApplication::run() {
             break;
         }
 
-        if (processKeyDown(ysKey::Code::Return)) {
+        if (processKeyDown(ysKey::Code::Return) || processControllerActionDown(ControllerMapping::Action::Reload)) {
             reloadScript(m_carScript);
         }
 
-        if (processKeyDown(ysKey::Code::L)) {
+        if (processKeyDown(ysKey::Code::L) || processControllerActionDown(ControllerMapping::Action::CarList)) {
             m_carList.open(m_dataRoot.ToString(), m_carScript);
         }
 
-        if (processKeyDown(ysKey::Code::Tab)) {
-            m_screen++;
-            if (m_screen > 2) m_screen = 0;
+        if (processKeyDown(ysKey::Code::Tab) || processControllerActionDown(ControllerMapping::Action::ScreenNext)) {
+            m_screen = (m_screen + 1) % 3;
+        }
+        else if (processControllerActionDown(ControllerMapping::Action::ScreenPrevious)) {
+            m_screen = (m_screen + 2) % 3;
         }
 
         if (processKeyDown(ysKey::Code::F)) {
@@ -474,6 +494,10 @@ void EngineSimApplication::run() {
                 m_engine.GetGameWindow()->SetWindowStyle(ysWindow::WindowStyle::Windowed);
                 m_infoCluster->setLogMessage("Exited fullscreen mode");
             }
+        }
+
+        if (processControllerActionDown(ControllerMapping::Action::ViewReset)) {
+            m_displayAngle = 0.0f;
         }
 
         m_gameWindowHeight = m_engine.GetGameWindow()->GetGameHeight();
@@ -521,6 +545,8 @@ void EngineSimApplication::run() {
 }
 
 void EngineSimApplication::destroy() {
+    m_gameController.shutdown();
+
     m_shaderSet.Destroy();
 
     m_engine.GetDevice()->DestroyGPUBuffer(m_geometryVertexBuffer);
@@ -735,6 +761,53 @@ bool EngineSimApplication::processKeyDown(ysKey::Code key) {
         && m_engine.ProcessKeyDown(key);
 }
 
+bool EngineSimApplication::isControllerDown(ControllerButton button) {
+    return !m_carList.isOpen()
+        && !m_capturedControllerButtons.contains(static_cast<int>(button))
+        && m_gameController.isDown(button);
+}
+
+bool EngineSimApplication::processControllerDown(ControllerButton button) {
+    return !m_carList.isOpen()
+        && !m_capturedControllerButtons.contains(static_cast<int>(button))
+        && m_gameController.wasPressed(button);
+}
+
+bool EngineSimApplication::isControllerActionDown(ControllerMapping::Action action) {
+    if (ControllerMapping::isAxis(action)) return false;
+    return isControllerDown(m_controllerMapping.getButton(action));
+}
+
+bool EngineSimApplication::processControllerActionDown(ControllerMapping::Action action) {
+    if (ControllerMapping::isAxis(action)) return false;
+    return processControllerDown(m_controllerMapping.getButton(action));
+}
+
+float EngineSimApplication::getControllerAxis(ControllerMapping::Action action) {
+    if (!ControllerMapping::isAxis(action) || m_carList.isOpen()) return 0.0f;
+    return m_gameController.getAxis(m_controllerMapping.getAxis(action));
+}
+
+void EngineSimApplication::loadControllerMapping(const dbasic::Path &configFolder) {
+    std::string warning;
+
+    const dbasic::Path bundled = m_dataRoot.Append("configuration/controller.conf");
+    if (bundled.Exists()) m_controllerMapping.loadFile(bundled.ToString(), &warning);
+
+    const dbasic::Path user = configFolder.Append("controller.conf");
+    if (user.Exists()) m_controllerMapping.loadFile(user.ToString(), &warning);
+
+    m_controllerMapping.reportSharedInputs(&warning);
+    m_gameController.setDeadzones(
+        m_controllerMapping.getStickDeadzone(), m_controllerMapping.getTriggerDeadzone());
+
+    m_controllerMappingWarned = !warning.empty();
+    if (m_controllerMappingWarned) {
+        fprintf(stderr, "Controller mapping:\n%s\n", warning.c_str());
+        if (m_infoCluster != nullptr) m_infoCluster->setLogMessage("CONTROLLER MAPPING: SEE TERMINAL");
+    }
+}
+
 void EngineSimApplication::processCarListInput() {
     const bool open = m_carList.isOpen();
     for (int i = 0; i < static_cast<int>(ysKey::Code::Count); ++i) {
@@ -745,6 +818,16 @@ void EngineSimApplication::processCarListInput() {
         else if (key == ysKey::Code::Down) m_carList.move(1);
         else if (key == ysKey::Code::Return) m_carList.startLoading();
         else if (key == ysKey::Code::Escape) m_carList.close();
+    }
+
+    for (int i = 0; i < GameController::ButtonCount; ++i) {
+        const ControllerButton button = static_cast<ControllerButton>(i);
+        if (!m_capturedControllerButtons.update(i, open, m_gameController.isDown(button))) continue;
+
+        if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListUp)) m_carList.move(-1);
+        else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListDown)) m_carList.move(1);
+        else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListLoad)) m_carList.startLoading();
+        else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListClose)) m_carList.close();
     }
 }
 
@@ -973,6 +1056,36 @@ void EngineSimApplication::processEngineInput() {
         fineControlInUse = true;
     }
 
+    int holdSpeedDirection = 0;
+    if (m_simulator->m_dyno.m_hold) {
+        const bool up = isControllerActionDown(ControllerMapping::Action::HoldSpeedUp);
+        const bool down = isControllerActionDown(ControllerMapping::Action::HoldSpeedDown);
+        if (up && !down) holdSpeedDirection = 1;
+        else if (down && !up) holdSpeedDirection = -1;
+    }
+
+    bool changeHoldSpeed = false;
+    if (holdSpeedDirection != m_controllerHoldSpeedDirection) {
+        m_controllerHoldSpeedDirection = holdSpeedDirection;
+        m_controllerHoldSpeedTimer = 0.0;
+        changeHoldSpeed = holdSpeedDirection != 0;
+    }
+    else if (holdSpeedDirection != 0) {
+        constexpr double InitialDelay = 0.35;
+        constexpr double RepeatInterval = 0.08;
+        m_controllerHoldSpeedTimer += dt;
+        if (m_controllerHoldSpeedTimer >= InitialDelay) {
+            m_controllerHoldSpeedTimer = InitialDelay - RepeatInterval;
+            changeHoldSpeed = true;
+        }
+    }
+
+    if (changeHoldSpeed) {
+        m_dynoSpeed += holdSpeedDirection * m_iceEngine->getDynoHoldStep();
+        m_dynoSpeed = clamp(m_dynoSpeed, m_iceEngine->getDynoMinSpeed(), m_iceEngine->getDynoMaxSpeed());
+        m_infoCluster->setLogMessage("Set dyno speed to " + std::to_string(units::toRpm(m_dynoSpeed)));
+    }
+
     const double prevTargetThrottle = m_targetSpeedSetting;
     m_targetSpeedSetting = fineControlMode ? m_targetSpeedSetting : 0.0;
     if (isKeyDown(ysKey::Code::Q)) {
@@ -995,7 +1108,11 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage("Speed control set to " + std::to_string(m_targetSpeedSetting));
     }
 
-    m_speedSetting = m_targetSpeedSetting * 0.5 + 0.5 * m_speedSetting;
+    // Kept out of m_targetSpeedSetting, which fine control holds on to
+    const double controllerThrottle = clamp(
+        getControllerAxis(ControllerMapping::Action::Throttle), 0.0f, 1.0f);
+    const double targetThrottle = controllerThrottle > 0.0 ? controllerThrottle : m_targetSpeedSetting;
+    m_speedSetting = targetThrottle * 0.5 + 0.5 * m_speedSetting;
 
     m_iceEngine->setSpeedControl(m_speedSetting);
     if (processKeyDown(ysKey::Code::M)) {
@@ -1014,7 +1131,7 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage("[,] - Set render layer to " + std::to_string(getViewParameters().Layer0));
     }
 
-    if (processKeyDown(ysKey::Code::P)) {
+    if (processKeyDown(ysKey::Code::P) || processControllerActionDown(ControllerMapping::Action::Cabin)) {
         m_inCabin = !m_inCabin;
 
         Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
@@ -1022,11 +1139,11 @@ void EngineSimApplication::processEngineInput() {
         m_simulator->synthesizer().setAudioParameters(audioParams);
 
         m_infoCluster->setLogMessage(m_inCabin
-            ? "[P] - Listening from the cabin"
-            : "[P] - Listening from outside");
+            ? "Listening from the cabin"
+            : "Listening from outside");
     }
 
-    if (processKeyDown(ysKey::Code::D)) {
+    if (processKeyDown(ysKey::Code::D) || processControllerActionDown(ControllerMapping::Action::Dyno)) {
         m_simulator->m_dyno.m_enabled = !m_simulator->m_dyno.m_enabled;
 
         const std::string msg = m_simulator->m_dyno.m_enabled
@@ -1035,7 +1152,7 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (processKeyDown(ysKey::Code::H)) {
+    if (processKeyDown(ysKey::Code::H) || processControllerActionDown(ControllerMapping::Action::RpmHold)) {
         m_simulator->m_dyno.m_hold = !m_simulator->m_dyno.m_hold;
 
         const std::string msg = m_simulator->m_dyno.m_hold
@@ -1069,7 +1186,7 @@ void EngineSimApplication::processEngineInput() {
     m_simulator->m_dyno.m_rotationSpeed = m_dynoSpeed;
 
     const bool prevStarterEnabled = m_simulator->m_starterMotor.m_enabled;
-    if (isKeyDown(ysKey::Code::S)) {
+    if (isKeyDown(ysKey::Code::S) || isControllerActionDown(ControllerMapping::Action::Starter)) {
         m_simulator->m_starterMotor.m_enabled = true;
     }
     else {
@@ -1083,7 +1200,7 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (processKeyDown(ysKey::Code::A)) {
+    if (processKeyDown(ysKey::Code::A) || processControllerActionDown(ControllerMapping::Action::Ignition)) {
         m_simulator->getEngine()->getIgnitionModule()->m_enabled =
             !m_simulator->getEngine()->getIgnitionModule()->m_enabled;
 
@@ -1093,13 +1210,13 @@ void EngineSimApplication::processEngineInput() {
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (processKeyDown(ysKey::Code::Up)) {
+    if (processKeyDown(ysKey::Code::Up) || processControllerActionDown(ControllerMapping::Action::ShiftUp)) {
         m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() + 1);
 
         m_infoCluster->setLogMessage(
             "UPSHIFTED TO " + std::to_string(m_simulator->getTransmission()->getGear() + 1));
     }
-    else if (processKeyDown(ysKey::Code::Down)) {
+    else if (processKeyDown(ysKey::Code::Down) || processControllerActionDown(ControllerMapping::Action::ShiftDown)) {
         m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() - 1);
 
         if (m_simulator->getTransmission()->getGear() != -1) {
@@ -1111,7 +1228,12 @@ void EngineSimApplication::processEngineInput() {
         }
     }
 
-    if (isKeyDown(ysKey::Code::T)) {
+    const double controllerClutch = clamp(
+        getControllerAxis(ControllerMapping::Action::Clutch), 0.0f, 1.0f);
+    if (controllerClutch > 0.0) {
+        m_targetClutchPressure = 1.0 - controllerClutch;
+    }
+    else if (isKeyDown(ysKey::Code::T)) {
         m_targetClutchPressure -= 0.2 * dt;
     }
     else if (isKeyDown(ysKey::Code::U)) {
