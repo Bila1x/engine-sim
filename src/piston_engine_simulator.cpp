@@ -331,12 +331,11 @@ double PistonEngineSimulator::getTotalExhaustFlow() const {
 void PistonEngineSimulator::endFrame() {
     Simulator::endFrame();
 
-    if (m_engine == nullptr) {
+    if (m_engine == nullptr || simulationSteps() <= 0) {
         return;
     }
 
     const double frameTimestep = simulationSteps() * getTimestep();
-    const int cylinderCount = m_engine->getCylinderCount();
     for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
         m_engine->getIntake(i)->m_flowRate /= frameTimestep;
     }

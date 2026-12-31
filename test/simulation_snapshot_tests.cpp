@@ -5,6 +5,7 @@
 #include "../include/simulation_controls.h"
 #include "../include/simulation_snapshot.h"
 
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -301,4 +302,21 @@ TEST(SimulationSnapshotTests, SurvivesLoadingAnotherCar) {
 
     EXPECT_EQ(oldEngine->cylinders.size(), 6u);
     EXPECT_EQ(oldCam->lobeProfile.sampleTriangle(0), lift);
+}
+
+TEST(SimulatorTests, KeepsIntakeFlowRateOnAFrameWithoutSteps) {
+    Car car(Mustang);
+    cranking().applyTo(car.simulator);
+    car.run(0.15);
+    const double flowRate = car.engine()->getIntakeFlowRate();
+    ASSERT_TRUE(std::isfinite(flowRate));
+    ASSERT_GT(flowRate, 0.0);
+
+    car.simulator->setSimulationSpeed(1 / 1000.0);
+    car.simulator->startFrame(1 / 60.0);
+    ASSERT_EQ(car.simulator->simulationSteps(), 0);
+    while (car.simulator->simulateStep()) {}
+    car.simulator->endFrame();
+
+    EXPECT_EQ(car.engine()->getIntakeFlowRate(), flowRate);
 }
