@@ -470,7 +470,7 @@ void EngineSimApplication::run() {
         }
 
         m_simulationThread.setControls(m_controls, m_paused);
-        if (m_paused && processKeyDown(ysKey::Code::Right)) m_simulationThread.step();
+        if (processKeyDown(ysKey::Code::Right) && m_paused) m_simulationThread.step();
 
         if (processKeyDown(ysKey::Code::Insert) &&
             m_engine.GetGameWindow()->IsActive()) {

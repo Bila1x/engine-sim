@@ -51,6 +51,7 @@ class ControllerMapping {
         void reportSharedInputs(std::string *warning) const;
 
         static bool isAxis(Action action);
+        // Return Count when the action is unbound or uses the other input kind
         ControllerButton getButton(Action action) const;
         ControllerAxis getAxis(Action action) const;
 

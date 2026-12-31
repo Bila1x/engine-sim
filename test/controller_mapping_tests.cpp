@@ -117,12 +117,13 @@ TEST(ControllerMappingTests, AllowsUnboundActionsAndPauseBinding) {
     ControllerMapping mapping;
     EXPECT_EQ(mapping.getButton(ControllerMapping::Action::Pause), ControllerButton::Count);
 
-    // Unbinding another action must not conflict with pause, which is also unbound
-    std::istringstream unbind("reload = none\nview_rotate = none\n");
+    // Unbinding multiple buttons or axes must not conflict with other unbound actions
+    std::istringstream unbind("reload = none\nclutch = none\nview_rotate = none\n");
     std::string warning;
     EXPECT_TRUE(mapping.parse(unbind, "test.conf", &warning));
     EXPECT_EQ(warning, "");
     EXPECT_EQ(mapping.getButton(ControllerMapping::Action::Reload), ControllerButton::Count);
+    EXPECT_EQ(mapping.getAxis(ControllerMapping::Action::Clutch), ControllerAxis::Count);
     EXPECT_EQ(mapping.getAxis(ControllerMapping::Action::ViewRotate), ControllerAxis::Count);
     mapping.reportSharedInputs(&warning);
     EXPECT_EQ(warning, "");
