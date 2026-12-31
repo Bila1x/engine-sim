@@ -113,6 +113,36 @@ TEST(ControllerMappingTests, ReportsInputsSharedByActions) {
     EXPECT_EQ(warning, "'starter' and 'shift_up' share an input");
 }
 
+TEST(ControllerMappingTests, AllowsUnboundActionsAndPauseBinding) {
+    ControllerMapping mapping;
+    EXPECT_EQ(mapping.getButton(ControllerMapping::Action::Pause), ControllerButton::Count);
+
+    // Unbinding multiple buttons or axes must not conflict with other unbound actions
+    std::istringstream unbind("reload = none\nclutch = none\nview_rotate = none\n");
+    std::string warning;
+    EXPECT_TRUE(mapping.parse(unbind, "test.conf", &warning));
+    EXPECT_EQ(warning, "");
+    EXPECT_EQ(mapping.getButton(ControllerMapping::Action::Reload), ControllerButton::Count);
+    EXPECT_EQ(mapping.getAxis(ControllerMapping::Action::Clutch), ControllerAxis::Count);
+    EXPECT_EQ(mapping.getAxis(ControllerMapping::Action::ViewRotate), ControllerAxis::Count);
+    mapping.reportSharedInputs(&warning);
+    EXPECT_EQ(warning, "");
+
+    // Binding pause to an already-used button warns; moving it to the freed one does not
+    std::istringstream share("pause = a\n");
+    EXPECT_TRUE(mapping.parse(share, "test.conf", &warning));
+    EXPECT_EQ(mapping.getButton(ControllerMapping::Action::Pause), ControllerButton::A);
+    mapping.reportSharedInputs(&warning);
+    EXPECT_EQ(warning, "'starter' and 'pause' share an input");
+
+    warning.clear();
+    std::istringstream freeButton("pause = start\n");
+    EXPECT_TRUE(mapping.parse(freeButton, "test.conf", &warning));
+    EXPECT_EQ(mapping.getButton(ControllerMapping::Action::Pause), ControllerButton::Start);
+    mapping.reportSharedInputs(&warning);
+    EXPECT_EQ(warning, "");
+}
+
 TEST(ControllerMappingTests, ReadsDeadzones) {
     ControllerMapping mapping;
     std::istringstream input("stick_deadzone = 0.35 # worn stick\ntrigger_deadzone = 0\n");

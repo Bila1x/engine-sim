@@ -45,6 +45,8 @@ const ActionInfo ActionInfos[] = {
         false, static_cast<int>(ControllerButton::Start) },
     { ControllerMapping::Action::Cabin, "cabin",
         false, static_cast<int>(ControllerButton::LeftStick) },
+    { ControllerMapping::Action::Pause, "pause",
+        false, static_cast<int>(ControllerButton::Count) },
     { ControllerMapping::Action::ViewRotate, "view_rotate",
         true, static_cast<int>(ControllerAxis::RightX) },
     { ControllerMapping::Action::ViewReset, "view_reset",
@@ -79,6 +81,7 @@ const ButtonInfo ButtonInfos[] = {
     { "dpaddown", ControllerButton::DpadDown },
     { "dpadleft", ControllerButton::DpadLeft },
     { "dpadright", ControllerButton::DpadRight },
+    { "none", ControllerButton::Count },
 };
 
 struct AxisInfo {
@@ -93,6 +96,7 @@ const AxisInfo AxisInfos[] = {
     { "righty", ControllerAxis::RightY },
     { "lefttrigger", ControllerAxis::LeftTrigger },
     { "righttrigger", ControllerAxis::RightTrigger },
+    { "none", ControllerAxis::Count },
 };
 
 std::string trim(const std::string &text) {
@@ -271,6 +275,11 @@ bool ControllerMapping::parse(
 
 void ControllerMapping::reportSharedInputs(std::string *warning) const {
     const auto inList = [](const ActionInfo &info) { return info.action >= Action::ListUp; };
+    const auto isUnbound = [](const Binding &binding) {
+        return binding.axis
+            ? binding.value == static_cast<int>(ControllerAxis::Count)
+            : binding.value == static_cast<int>(ControllerButton::Count);
+    };
 
     for (const ActionInfo &a : ActionInfos) {
         for (const ActionInfo &b : ActionInfos) {
@@ -278,6 +287,7 @@ void ControllerMapping::reportSharedInputs(std::string *warning) const {
 
             const Binding &x = m_bindings[static_cast<int>(a.action)];
             const Binding &y = m_bindings[static_cast<int>(b.action)];
+            if (isUnbound(x) || isUnbound(y)) continue;
             if (x.axis == y.axis && x.value == y.value) {
                 addWarning(warning, std::string("'") + a.name + "' and '" + b.name + "' share an input");
             }

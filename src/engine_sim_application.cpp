@@ -461,8 +461,16 @@ void EngineSimApplication::run() {
 
         processViewInput(m_engine.GetFrameLength());
         processEngineInput();
+
+        if (processKeyDown(ysKey::Code::K) || processControllerActionDown(ControllerMapping::Action::Pause)) {
+            m_paused = !m_paused;
+            m_infoCluster->setLogMessage(m_paused
+                ? "Simulation paused"
+                : "Simulation resumed");
+        }
+
         m_simulationThread.setControls(m_controls, m_paused);
-        if (m_paused && processKeyDown(ysKey::Code::Right)) m_simulationThread.step();
+        if (processKeyDown(ysKey::Code::Right) && m_paused) m_simulationThread.step();
 
         if (processKeyDown(ysKey::Code::Insert) &&
             m_engine.GetGameWindow()->IsActive()) {
@@ -789,11 +797,15 @@ void EngineSimApplication::processCarListInput() {
 bool EngineSimApplication::reloadScript(const std::string &carScript) {
     m_simulationThread.stop();
     m_audioSource->SetMode(ysAudioSource::Mode::Stop);
+    silenceAudio(0, 44100);
     const bool loaded = loadScript(carScript);
     m_audioSource->SetMode(ysAudioSource::Mode::Loop);
     startSimulation();
 
-    if (loaded) m_carScript = carScript;
+    if (loaded) {
+        m_carScript = carScript;
+        if (m_paused) m_infoCluster->setLogMessage("Simulation paused");
+    }
 
     // Leave the time this took out of the average frame rate
     ysTimingSystem::Get()->Initialize();
@@ -1144,7 +1156,7 @@ void EngineSimApplication::processEngineInput() {
     }
 
     if (m_controls.dynoEnabled) {
-        if (!m_controls.dynoHold) {
+        if (!m_controls.dynoHold && !m_paused) {
             if (snapshot.dynoTorque > units::torque(1.0, units::ft_lb)) {
                 m_controls.dynoSpeed += units::rpm(500) * dt;
             }
