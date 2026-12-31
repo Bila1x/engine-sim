@@ -47,6 +47,11 @@ class Synthesizer {
             double lastInputSample = 0.0f;
         };
 
+        struct InputBlock {
+            int samples = 0;
+            AudioParameters parameters; // As they were when the input was taken
+        };
+
         // SplitMix64. One per channel, so the noise depends on neither rand() nor thread timing
         struct ChannelRng {
             uint64_t state = 0;
@@ -107,6 +112,12 @@ class Synthesizer {
         // thread on a synthesizer, never both: they track the input they have read differently.
         int availableInputSamples() const;
         int renderAudioFloat(float *output, int maxSamples);
+
+        // The two halves of renderAudioFloat(), to render on another thread. Take input on the
+        // thread that writes it, and only once the block taken before is rendered: they share
+        // one buffer. More input may be written meanwhile.
+        InputBlock takeInput(int maxSamples);
+        void renderInput(const InputBlock &block, float *output);
 
         double getLatency() const;
 

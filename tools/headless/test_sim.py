@@ -333,6 +333,26 @@ class Runner(Case):
         self.assertAlmostEqual(times[-1], 1, delta=0.05)
         self.assertTrue((np.diff(times) > 0).all())
 
+    def test_telemetry_matches_the_audio(self):
+        # Each row's peak is that of the last of the four frames it stands for
+        scenario = self.write('blip.scn', 'start\nwait 0.5\nrecord\nthrottle 0.4 0.3\nwait 1\nthrottle 0\nwait 0.5\n')
+        wav, csv = self.folder / 'blip.wav', self.folder / 'blip.csv'
+        result = sim.simulate(MUSTANG, '--scenario', scenario, '--compress', 1, '--wav', wav, '--csv', csv)
+        self.assertEqual((result.returncode, result.stderr), (0, ''))
+        rate, audio = wavfile.read(wav)
+        log = np.genfromtxt(csv, delimiter=',', names=True)
+        times, peaks = log['time_s'], log['peak_audio']
+        frame = np.median(np.diff(times)) / 4
+        self.assertGreater(len(audio) / rate, times[-1] - 0.001)
+
+        def loudest(margin):  # With the frame's edges moved outwards by this many samples
+            return np.array([np.abs(audio[max(0, round((t - frame) * rate) - margin):round(t * rate) + margin]
+                                    .astype(float)).max() for t in times])
+
+        scale = np.median(loudest(0) / peaks)
+        self.assertTrue((peaks * scale >= loudest(-3) * 0.99 - 2).all())
+        self.assertTrue((peaks * scale <= loudest(3) * 1.01 + 2).all())
+
     def test_typos(self):
         typos = {
             'throttle 30': '30 is outside 0 to 1',
