@@ -25,6 +25,7 @@ class ControllerMapping {
             CarList,
             Reload,
             Cabin,
+            Pause,
             ViewRotate,
             ViewReset,
             ListUp,
