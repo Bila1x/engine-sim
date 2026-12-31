@@ -5,7 +5,6 @@
 #include <sstream>
 
 OscilloscopeCluster::OscilloscopeCluster() {
-    m_simulator = nullptr;
     m_torqueScope = nullptr;
     m_powerScope = nullptr;
     m_totalExhaustFlowScope = nullptr;
@@ -51,127 +50,75 @@ void OscilloscopeCluster::initialize(EngineSimApplication *app) {
     m_pvScope = addElement<Oscilloscope>(this);
 
     // Torque
-    m_torqueScope->setBufferSize(100);
-    m_torqueScope->m_xMin = 0.0f;
-    m_torqueScope->m_yMin = 0.0f;
-    m_torqueScope->m_yMax = 0.0f;
     m_torqueScope->m_lineWidth = 2.0f;
     m_torqueScope->m_drawReverse = false;
-    m_torqueScope->m_dynamicallyResizeX = true;
     m_torqueScope->i_color = m_app->getOrange();
 
     // Power
-    m_powerScope->setBufferSize(100);
-    m_powerScope->m_xMin = 0.0f;
-    m_powerScope->m_yMin = 0.0f;
-    m_powerScope->m_yMax = 0.0f;
     m_powerScope->m_lineWidth = 2.0f;
     m_powerScope->m_drawReverse = false;
-    m_powerScope->m_dynamicallyResizeX = true;
     m_powerScope->i_color = m_app->getPink();
 
     // Total exhaust flow
-    m_totalExhaustFlowScope->setBufferSize(1024);
-    m_totalExhaustFlowScope->m_xMin = 0.0f;
-    m_totalExhaustFlowScope->m_xMax = constants::pi * 4;
-    m_totalExhaustFlowScope->m_yMin = -units::flow(10, units::scfm);
-    m_totalExhaustFlowScope->m_yMax = units::flow(10, units::scfm);
     m_totalExhaustFlowScope->m_lineWidth = 2.0f;
     m_totalExhaustFlowScope->m_drawReverse = false;
     m_totalExhaustFlowScope->i_color = m_app->getOrange();
 
     // Exhaust flow
-    m_exhaustFlowScope->setBufferSize(1024);
-    m_exhaustFlowScope->m_xMin = 0.0f;
-    m_exhaustFlowScope->m_xMax = constants::pi * 4;
-    m_exhaustFlowScope->m_yMin = -units::flow(10.0, units::scfm);
-    m_exhaustFlowScope->m_yMax = units::flow(10.0, units::scfm);
     m_exhaustFlowScope->m_lineWidth = 2.0f;
     m_exhaustFlowScope->m_drawReverse = false;
     m_exhaustFlowScope->i_color = m_app->getOrange();
 
     // Intake flow
-    m_intakeFlowScope->setBufferSize(1024);
-    m_intakeFlowScope->m_xMin = 0.0f;
-    m_intakeFlowScope->m_xMax = constants::pi * 4;
-    m_intakeFlowScope->m_yMin = -units::flow(10.0, units::scfm);
-    m_intakeFlowScope->m_yMax = units::flow(10.0, units::scfm);
     m_intakeFlowScope->m_lineWidth = 2.0f;
     m_intakeFlowScope->m_drawReverse = false;
     m_intakeFlowScope->i_color = m_app->getBlue();
 
     // Cylinder molcules
-    m_cylinderMoleculesScope->setBufferSize(1024);
-    m_cylinderMoleculesScope->m_xMin = 0.0f;
-    m_cylinderMoleculesScope->m_xMax = constants::pi * 4;
-    m_cylinderMoleculesScope->m_yMin = -0.05;
-    m_cylinderMoleculesScope->m_yMax = 0.2;
     m_cylinderMoleculesScope->m_lineWidth = 4.0f;
     m_cylinderMoleculesScope->m_drawReverse = false;
     m_cylinderMoleculesScope->i_color = m_app->getForegroundColor();
 
     // Audio waveform scope
-    m_audioWaveformScope->setBufferSize(44100 / 50);
-    m_audioWaveformScope->m_xMin = 0.0f;
-    m_audioWaveformScope->m_xMax = 44100 / 10;
-    m_audioWaveformScope->m_yMin = -1.5f;
-    m_audioWaveformScope->m_yMax = 1.5f;
     m_audioWaveformScope->m_lineWidth = 2.0f;
     m_audioWaveformScope->m_drawReverse = false;
     m_audioWaveformScope->i_color = m_app->getBlue();
 
     // Valve lift scopes
-    m_exhaustValveLiftScope->setBufferSize(1024);
-    m_exhaustValveLiftScope->m_xMin = 0.0f;
-    m_exhaustValveLiftScope->m_xMax = constants::pi * 4;
-    m_exhaustValveLiftScope->m_yMin = (float)units::distance(-10, units::thou);
-    m_exhaustValveLiftScope->m_yMax = (float)units::distance(10, units::thou);
     m_exhaustValveLiftScope->m_lineWidth = 2.0f;
     m_exhaustValveLiftScope->m_drawReverse = false;
     m_exhaustValveLiftScope->i_color = m_app->getOrange();
 
-    m_intakeValveLiftScope->setBufferSize(1024);
-    m_intakeValveLiftScope->m_xMin = 0.0f;
-    m_intakeValveLiftScope->m_xMax = constants::pi * 4;
-    m_intakeValveLiftScope->m_yMin = (float)units::distance(-10, units::thou);
-    m_intakeValveLiftScope->m_yMax = (float)units::distance(10, units::thou);
     m_intakeValveLiftScope->m_lineWidth = 2.0f;
     m_intakeValveLiftScope->m_drawReverse = false;
     m_intakeValveLiftScope->i_color = m_app->getBlue();
 
     // Cylinder pressure scope
-    m_cylinderPressureScope->setBufferSize(1024);
-    m_cylinderPressureScope->m_xMin = 0.0f;
-    m_cylinderPressureScope->m_xMax = constants::pi * 4;
-    m_cylinderPressureScope->m_yMin = -(float)std::sqrt(units::pressure(1, units::psi));
-    m_cylinderPressureScope->m_yMax = (float)std::sqrt(units::pressure(1, units::psi));
     m_cylinderPressureScope->m_lineWidth = 2.0f;
     m_cylinderPressureScope->m_drawReverse = false;
     m_cylinderPressureScope->i_color = m_app->getOrange();
 
     // Pressure volume scope
-    m_pvScope->setBufferSize(1024);
-    m_pvScope->m_xMin = 0.0f;
-    m_pvScope->m_xMax = units::volume(0.1, units::L);
-    m_pvScope->m_yMin = -(float)std::sqrt(units::pressure(1, units::psi));
-    m_pvScope->m_yMax = (float)std::sqrt(units::pressure(1, units::psi));
     m_pvScope->m_lineWidth = 2.0f;
     m_pvScope->m_drawReverse = true;
     m_pvScope->i_color = m_app->getOrange();
-    m_pvScope->m_dynamicallyResizeX = true;
 
     // Spark advance scope
-    m_sparkAdvanceScope->setBufferSize(1024);
-    m_sparkAdvanceScope->m_xMin = 0.0f;
-    m_sparkAdvanceScope->m_xMax = units::rpm(10000);
-    m_sparkAdvanceScope->m_yMin = -units::angle(30, units::deg);
-    m_sparkAdvanceScope->m_yMax = units::angle(60, units::deg);
     m_sparkAdvanceScope->m_lineWidth = 2.0f;
     m_sparkAdvanceScope->m_drawReverse = true;
     m_sparkAdvanceScope->i_color = m_app->getOrange();
 
     m_currentFocusScopes[0] = m_totalExhaustFlowScope;
     m_currentFocusScopes[1] = nullptr;
+
+    const double maxRpm = units::toRpm(getSnapshot().engine->redline) + 500;
+    m_torqueTrace = m_powerTrace = ScopeTrace(100, 0, maxRpm, 0, 0, true);
+    m_sparkAdvanceTrace = ScopeTrace(
+        1024, 0, units::rpm(10000), -units::angle(30, units::deg), units::angle(60, units::deg));
+
+    m_torqueScope->m_trace = &m_torqueTrace;
+    m_powerScope->m_trace = &m_powerTrace;
+    m_sparkAdvanceScope->m_trace = &m_sparkAdvanceTrace;
 
     m_torqueUnits = app->getAppSettings()->torqueUnits;
     m_powerUnits = app->getAppSettings()->powerUnits;
@@ -230,30 +177,31 @@ void OscilloscopeCluster::signal(UiElement *element, Event event) {
 }
 
 void OscilloscopeCluster::update(float dt) {
+    const SimulationSnapshot &snapshot = getSnapshot();
     const double torque = (m_torqueUnits == "Nm")
-        ? (units::convert(m_simulator->getFilteredDynoTorque(), units::Nm))
-        : (units::convert(m_simulator->getFilteredDynoTorque(), units::ft_lb));
+        ? (units::convert(snapshot.dynoTorque, units::Nm))
+        : (units::convert(snapshot.dynoTorque, units::ft_lb));
 
     const double power = (m_powerUnits == "kW")
-        ? (units::convert(m_simulator->getDynoPower(), units::kW))
-        : (units::convert(m_simulator->getDynoPower(), units::hp));
+        ? (units::convert(snapshot.dynoPower, units::kW))
+        : (units::convert(snapshot.dynoPower, units::hp));
 
     m_torque = m_torque * 0.95 + 0.05 * torque;
     m_power = m_power * 0.95 + 0.05 * power;
 
-    Engine *engine = m_simulator->getEngine();
-    if (engine != nullptr) {
-        if (m_updateTimer <= 0 && m_simulator->m_dyno.m_enabled) {
-            m_updateTimer = m_updatePeriod;
+    // Drawn over each other, so on the same scale
+    ScopeTrace::shareRangeY(&m_torqueTrace, &m_powerTrace);
+    m_torqueTrace.xMax = m_powerTrace.xMax =
+        std::fmax(m_powerTrace.xMax, snapshot.telemetry.maxRpm);
 
-            m_torqueScope->addDataPoint(engine->getRpm(), m_torque);
-            m_powerScope->addDataPoint(engine->getRpm(), m_power);
-        }
+    if (m_updateTimer <= 0 && snapshot.dynoEnabled) {
+        m_updateTimer = m_updatePeriod;
 
-        m_sparkAdvanceScope->addDataPoint(
-            -engine->getCrankshaft(0)->m_body.v_theta,
-            engine->getIgnitionModule()->getTimingAdvance());
+        m_torqueTrace.add(snapshot.rpm, m_torque);
+        m_powerTrace.add(snapshot.rpm, m_power);
     }
+
+    m_sparkAdvanceTrace.add(-snapshot.crankshaftVelocity, snapshot.timingAdvance);
 
     m_updateTimer -= dt;
 
@@ -261,6 +209,17 @@ void OscilloscopeCluster::update(float dt) {
 }
 
 void OscilloscopeCluster::render() {
+    const SimulationTelemetry &telemetry = getSnapshot().telemetry;
+    m_totalExhaustFlowScope->m_trace = &telemetry.totalExhaustFlow;
+    m_exhaustFlowScope->m_trace = &telemetry.exhaustFlow;
+    m_intakeFlowScope->m_trace = &telemetry.intakeFlow;
+    m_cylinderMoleculesScope->m_trace = &telemetry.cylinderMolecules;
+    m_exhaustValveLiftScope->m_trace = &telemetry.exhaustValveLift;
+    m_intakeValveLiftScope->m_trace = &telemetry.intakeValveLift;
+    m_cylinderPressureScope->m_trace = &telemetry.cylinderPressure;
+    m_pvScope->m_trace = &telemetry.pressureVolume;
+    m_audioWaveformScope->m_trace = &telemetry.audioWaveform;
+
     Grid grid;
     grid.h_cells = 3;
     grid.v_cells = 4;
@@ -304,65 +263,6 @@ void OscilloscopeCluster::render() {
     }
 
     UiElement::render();
-}
-
-void OscilloscopeCluster::sample() {
-    Engine *engine = m_simulator->getEngine();
-    if (engine == nullptr) return;
-
-    const double cylinderPressure = engine->getChamber(0)->m_system.pressure()
-        + engine->getChamber(0)->m_system.dynamicPressure(-1.0, 0.0);
-
-    if (m_simulator->getCurrentIteration() % 2 == 0) {
-        double cycleAngle = engine->getCrankshaft(0)->getCycleAngle();
-        if (!engine->isSpinningCw()) {
-            cycleAngle = 4 * constants::pi - cycleAngle;
-        }
-
-        getTotalExhaustFlowOscilloscope()->addDataPoint(
-            cycleAngle,
-            m_simulator->getTotalExhaustFlow() / m_simulator->getTimestep());
-        getCylinderPressureScope()->addDataPoint(
-            engine->getCrankshaft(0)->getCycleAngle(constants::pi),
-            std::sqrt(cylinderPressure));
-        getExhaustFlowOscilloscope()->addDataPoint(
-            cycleAngle,
-            engine->getChamber(0)->getLastTimestepExhaustFlow() / m_simulator->getTimestep());
-        getIntakeFlowOscilloscope()->addDataPoint(
-            cycleAngle,
-            engine->getChamber(0)->getLastTimestepIntakeFlow() / m_simulator->getTimestep());
-        getCylinderMoleculesScope()->addDataPoint(
-            cycleAngle,
-            engine->getChamber(0)->m_system.n());
-        getExhaustValveLiftOscilloscope()->addDataPoint(
-            cycleAngle,
-            engine->getChamber(0)->getCylinderHead()->exhaustValveLift(
-                engine->getChamber(0)->getPiston()->getCylinderIndex()));
-        getIntakeValveLiftOscilloscope()->addDataPoint(
-            cycleAngle,
-            engine->getChamber(0)->getCylinderHead()->intakeValveLift(
-                engine->getChamber(0)->getPiston()->getCylinderIndex()));
-        getPvScope()->addDataPoint(
-            engine->getChamber(0)->getVolume(),
-            std::sqrt(engine->getChamber(0)->m_system.pressure()));
-    }
-
-    m_exhaustFlowScope->m_yMin = m_intakeFlowScope->m_yMin =
-        std::fmin(m_intakeFlowScope->m_yMin, m_exhaustFlowScope->m_yMin);
-    m_exhaustFlowScope->m_yMax = m_intakeFlowScope->m_yMax =
-        std::fmax(m_intakeFlowScope->m_yMax, m_exhaustFlowScope->m_yMax);
-
-    m_torqueScope->m_yMin = m_powerScope->m_yMin =
-        std::fmin(m_torqueScope->m_yMin, m_powerScope->m_yMin);
-    m_torqueScope->m_yMax = m_powerScope->m_yMax =
-        std::fmax(m_torqueScope->m_yMax, m_powerScope->m_yMax);
-
-    m_powerScope->m_xMax = m_torqueScope->m_xMax =
-        std::fmax(m_powerScope->m_xMax, units::toRpm(engine->getSpeed()));
-}
-
-void OscilloscopeCluster::setSimulator(Simulator *simulator) {
-    m_simulator = simulator;
 }
 
 void OscilloscopeCluster::renderScope(

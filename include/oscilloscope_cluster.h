@@ -3,7 +3,6 @@
 
 #include "ui_element.h"
 
-#include "simulator.h"
 #include "oscilloscope.h"
 
 class OscilloscopeCluster : public UiElement {
@@ -21,21 +20,6 @@ class OscilloscopeCluster : public UiElement {
         virtual void update(float dt);
         virtual void render();
 
-        void sample();
-        void setSimulator(Simulator *simulator);
-
-        Oscilloscope *getTotalExhaustFlowOscilloscope() const { return m_totalExhaustFlowScope; }
-        Oscilloscope *getExhaustFlowOscilloscope() const { return m_exhaustFlowScope; }
-        Oscilloscope *getIntakeFlowOscilloscope() const { return m_intakeFlowScope; }
-        Oscilloscope *getAudioWaveformOscilloscope() const { return m_audioWaveformScope; }
-        Oscilloscope *getIntakeValveLiftOscilloscope() const { return m_intakeValveLiftScope; }
-        Oscilloscope *getExhaustValveLiftOscilloscope() const { return m_exhaustValveLiftScope; }
-        Oscilloscope *getCylinderPressureScope() const { return m_cylinderPressureScope; }
-        Oscilloscope *getSparkAdvanceScope() const { return m_sparkAdvanceScope; }
-        Oscilloscope *getCylinderMoleculesScope() const { return m_cylinderMoleculesScope; }
-        Oscilloscope *getPvScope() const { return m_pvScope; }
-        void setDynoMaxRange(double redline) { m_torqueScope->m_xMax = redline + 500; m_powerScope->m_xMax = redline + 500; }
-
     protected:
         void renderScope(
             Oscilloscope *osc,
@@ -43,7 +27,11 @@ class OscilloscopeCluster : public UiElement {
             const std::string &title,
             bool overlay=false);
 
-        Simulator *m_simulator;
+        // The scopes that follow the frames, not the steps of the simulation
+        ScopeTrace m_torqueTrace;
+        ScopeTrace m_powerTrace;
+        ScopeTrace m_sparkAdvanceTrace;
+
         Oscilloscope
             *m_torqueScope,
             *m_powerScope,

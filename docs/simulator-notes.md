@@ -107,6 +107,10 @@ engine sounds right.
 - One thread simulates, feeds the sound and draws. Each frame simulates 1 / average fps, and
   at least 30 fps is assumed: below that, time slows down and the sound gets gaps. So
   `RT/DT` has to stay well under 100 to leave room for drawing.
+- **The UI never touches the simulator.** It draws `getSnapshot()`, a copy published once per frame
+  (`include/simulation_snapshot.h`), and input writes to `m_controls`
+  (`include/simulation_controls.h`), applied before simulating. Something new to show or to set
+  needs a field there. Don't keep a pointer into a snapshot: the next frame has another.
 - The Mustang measured 83 to 96 on a Core Ultra laptop held at 1.7 GHz by power saving, at
   25 to 33 fps, before it used the `exhaust_system` settings from `limit_port_flow` on. Those take
   5 to 7% longer, so it may pass 100 there now. Compiler flags made no difference.

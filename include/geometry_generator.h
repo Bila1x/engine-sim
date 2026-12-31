@@ -68,7 +68,7 @@ public:
         float center_x = 0.0f, center_y = 0.0f;
         float baseRadius = 1.0f;
         float rollerRadius = 1.0f;
-        Function *lift = nullptr;
+        const Function *lift = nullptr;
         float maxEdgeLength = 0.1f;
         float smallestAngle = ysMath::Constants::PI * 0.95f;
     };

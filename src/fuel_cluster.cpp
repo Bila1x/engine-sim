@@ -6,8 +6,7 @@
 #include <iomanip>
 
 FuelCluster::FuelCluster() {
-    m_engine = nullptr;
-    m_simulator = nullptr;
+    /* void */
 }
 
 FuelCluster::~FuelCluster() {
@@ -43,9 +42,12 @@ void FuelCluster::render() {
     grid.h_cells = 1;
     grid.v_cells = 10;
 
+    const double fuelConsumed = getSnapshot().fuelConsumed;
+    const double fuelConsumed_gallons = units::convert(fuelConsumed, units::gal);
+
     std::stringstream ss;
     ss << std::setprecision(3) << std::fixed;
-    ss << units::convert(getTotalVolumeFuelConsumed(), units::L);
+    ss << units::convert(fuelConsumed, units::L);
     ss << " L";
 
     const Bounds totalFuelLiters = grid.get(bodyBounds, 0, 1, 1, 2);
@@ -57,7 +59,7 @@ void FuelCluster::render() {
 
     ss = std::stringstream();
     ss << std::setprecision(3) << std::fixed;
-    ss << units::convert(getTotalVolumeFuelConsumed(), units::gal);
+    ss << fuelConsumed_gallons;
     ss << " gal";
 
     const Bounds totalFuelGallons = grid.get(bodyBounds, 0, 3, 1, 1);
@@ -66,9 +68,6 @@ void FuelCluster::render() {
         totalFuelGallons,
         std::fmin(16.0f, totalFuelGallons.height() * 0.85f),
         Bounds::lm);
-
-    const double fuelConsumed = getTotalVolumeFuelConsumed();
-    const double fuelConsumed_gallons = units::convert(fuelConsumed, units::gal);
 
     ss = std::stringstream();
     ss << std::setprecision(2) << std::fixed;
@@ -81,9 +80,7 @@ void FuelCluster::render() {
         std::fmin(16.0f, costUSD.height() * 0.85f),
         Bounds::lm);
 
-    const double travelledDistance = (m_simulator->getVehicle() != nullptr)
-        ? m_simulator->getVehicle()->getTravelledDistance()
-        : 0.0;
+    const double travelledDistance = getSnapshot().travelledDistance;
     const double mpg = units::convert(travelledDistance, units::mile) / fuelConsumed_gallons;
 
     ss = std::stringstream();
@@ -114,10 +111,4 @@ void FuelCluster::render() {
         Bounds::lm);
 
     UiElement::render();
-}
-
-double FuelCluster::getTotalVolumeFuelConsumed() const {
-    return (m_engine != nullptr)
-        ? m_engine->getTotalVolumeFuelConsumed()
-        : 0.0;
 }

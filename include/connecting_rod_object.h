@@ -3,7 +3,6 @@
 
 #include "simulation_object.h"
 
-#include "connecting_rod.h"
 #include "geometry_generator.h"
 
 class ConnectingRodObject : public SimulationObject {
@@ -16,7 +15,7 @@ class ConnectingRodObject : public SimulationObject {
         virtual void process(float dt);
         virtual void destroy();
 
-        ConnectingRod *m_connectingRod;
+        int m_cylinder;
 
     protected:
         GeometryGenerator::GeometryIndices

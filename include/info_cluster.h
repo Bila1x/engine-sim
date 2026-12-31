@@ -3,8 +3,6 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
-
 #include <string>
 
 class InfoCluster : public UiElement {
@@ -18,13 +16,10 @@ public:
     virtual void update(float dt);
     virtual void render();
 
-    void setEngine(Engine *engine) { m_engine = engine; }
     void setLogMessage(const std::string &logMessage) { m_logMessage = logMessage; }
     std::string getLogMessage() const { return m_logMessage; }
 
 protected:
-    Engine *m_engine;
-
     std::string m_logMessage;
 };
 

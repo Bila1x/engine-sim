@@ -12,6 +12,7 @@ class Function {
         virtual ~Function();
 
         void initialize(int size, double filterRadius, GaussianFilter *filter = nullptr);
+        void initialize(const Function &other); // As a copy with samples of its own
         void resize(int newCapacity);
         void destroy();
 

@@ -3,7 +3,6 @@
 
 #include "simulation_object.h"
 
-#include "combustion_chamber.h"
 #include "geometry_generator.h"
 
 class CombustionChamberObject : public SimulationObject {
@@ -16,7 +15,7 @@ class CombustionChamberObject : public SimulationObject {
         virtual void process(float dt);
         virtual void destroy();
 
-        CombustionChamber *m_chamber;
+        int m_cylinder;
 
     protected:
         GeometryGenerator::GeometryIndices m_indices;

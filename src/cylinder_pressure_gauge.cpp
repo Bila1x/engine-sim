@@ -8,7 +8,7 @@
 #include <sstream>
 
 CylinderPressureGauge::CylinderPressureGauge() {
-    m_engine = nullptr;
+    /* void */
 }
 
 CylinderPressureGauge::~CylinderPressureGauge() {
@@ -35,31 +35,31 @@ void CylinderPressureGauge::render() {
 
     drawCenteredText("Cyl. Press. [PSI]", title.inset(10.0f), 24.0f);
 
-    const int banks = m_engine->getCylinderBankCount();
+    const EngineDescription &engine = *getSnapshot().engine;
+    const int banks = static_cast<int>(engine.banks.size());
 
     Grid grid;
     grid.h_cells = banks;
     grid.v_cells = 1;
 
-    while (m_gauges.size() < m_engine->getCylinderCount()) {
+    while (m_gauges.size() < engine.cylinders.size()) {
         m_gauges.push_back(addElement<Gauge>());
     }
 
-    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
-        Piston *piston = m_engine->getPiston(i);
-        CombustionChamber *chamber = m_engine->getChamber(i);
-        const int bankIndex = piston->getCylinderBank()->getIndex();
+    for (int i = 0; i < static_cast<int>(engine.cylinders.size()); ++i) {
+        const EngineDescription::Cylinder &cylinder = engine.cylinders[i];
+        const int cylindersInBank = engine.banks[cylinder.bank].geometry.getCylinderCount();
 
-        const Bounds &b = grid.get(body, bankIndex, 0);
+        const Bounds &b = grid.get(body, cylinder.bank, 0);
 
-        Grid bankGrid = { 1, piston->getCylinderBank()->getCylinderCount() };
+        Grid bankGrid = { 1, cylindersInBank };
         const Bounds &b_cyl =
             bankGrid.get(
                 b,
                 0,
-                piston->getCylinderBank()->getCylinderCount() - piston->getCylinderIndex() - 1).inset(5.0f);
+                cylindersInBank - cylinder.indexInBank - 1).inset(5.0f);
 
-        const double value = units::convert(chamber->m_system.pressure(), units::psi);
+        const double value = units::convert(getSnapshot().cylinders[i].pressure, units::psi);
 
         std::stringstream ss;
         ss << std::lround(value);
@@ -75,7 +75,7 @@ void CylinderPressureGauge::render() {
         m_gauges[i]->m_thetaMin = (float)constants::pi * 1.2f;
         m_gauges[i]->m_thetaMax = -(float)constants::pi * 0.2f;
         m_gauges[i]->m_outerRadius = std::fmin(b_cyl.width(), b_cyl.height()) / 2.0f;
-        m_gauges[i]->m_value = (float)units::convert(chamber->m_system.pressure(), units::psi);
+        m_gauges[i]->m_value = (float)value;
         m_gauges[i]->m_needleOuterRadius = m_gauges[i]->m_outerRadius * 0.7f;
         m_gauges[i]->m_needleInnerRadius = -m_gauges[i]->m_outerRadius * 0.1f;
         m_gauges[i]->m_needleWidth = 2.0;

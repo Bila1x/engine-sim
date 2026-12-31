@@ -1,8 +1,5 @@
 #include "../include/simulation_object.h"
 
-#include "../include/piston.h"
-#include "../include/cylinder_bank.h"
-
 #include "../include/engine_sim_application.h"
 
 SimulationObject::SimulationObject() {
@@ -33,23 +30,12 @@ void SimulationObject::destroy() {
     /* void */
 }
 
-Piston *SimulationObject::getForemostPiston(CylinderBank *bank, int layer) {
-    Engine *engine = m_app->getSimulator()->getEngine();
-    Piston *frontmostPiston = nullptr;
-    const int cylinderCount = engine->getCylinderCount();
-    for (int i = 0; i < cylinderCount; ++i) {
-        Piston *piston = engine->getPiston(i);
-        if (piston->getCylinderBank() == bank) {
-            if (piston->getRod()->getJournal() >= layer) {
-                if (frontmostPiston == nullptr
-                    || piston->getRod()->getJournal() < frontmostPiston->getRod()->getJournal()) {
-                    frontmostPiston = piston;
-                }
-            }
-        }
-    }
+const SimulationSnapshot &SimulationObject::getSnapshot() const {
+    return m_app->getSnapshot();
+}
 
-    return frontmostPiston;
+const EngineDescription &SimulationObject::getEngine() const {
+    return *m_app->getSnapshot().engine;
 }
 
 void SimulationObject::resetShader() {
@@ -58,7 +44,7 @@ void SimulationObject::resetShader() {
 }
 
 void SimulationObject::setTransform(
-    atg_scs::RigidBody *rigidBody,
+    const SimulationSnapshot::Body &body,
     float scale,
     float lx,
     float ly,
@@ -66,11 +52,11 @@ void SimulationObject::setTransform(
     float z)
 {
     double p_x, p_y;
-    rigidBody->localToWorld(lx, ly, &p_x, &p_y);
+    body.localToWorld(lx, ly, &p_x, &p_y);
 
     const ysMatrix rot = ysMath::RotationTransform(
             ysMath::Constants::ZAxis,
-            (float)rigidBody->theta + angle);
+            (float)body.theta + angle);
     const ysMatrix trans = ysMath::TranslationTransform(
             ysMath::LoadVector((float)p_x, (float)p_y, z));
     const ysMatrix scaleTransform = ysMath::ScaleTransform(ysMath::LoadScalar(scale));

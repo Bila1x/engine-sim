@@ -3,9 +3,7 @@
 
 #include "simulation_object.h"
 
-#include "cylinder_head.h"
 #include "geometry_generator.h"
-#include "engine.h"
 
 class CylinderHeadObject : public SimulationObject {
     public:
@@ -17,12 +15,11 @@ class CylinderHeadObject : public SimulationObject {
         virtual void process(float dt);
         virtual void destroy();
 
-        CylinderHead *m_head;
-        Engine *m_engine;
+        int m_bank;
 
     protected:
         void generateCamshaft(
-            Camshaft *camshaft,
+            const CamDescription &cam,
             double padding,
             double rollerRadius,
             GeometryGenerator::GeometryIndices *indices);

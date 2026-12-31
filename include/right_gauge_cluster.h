@@ -3,8 +3,6 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
-#include "simulator.h"
 #include "gauge.h"
 #include "firing_order_display.h"
 #include "labeled_gauge.h"
@@ -20,24 +18,12 @@ class RightGaugeCluster : public UiElement {
         virtual void initialize(EngineSimApplication *app);
         virtual void destroy();
 
-        virtual void update(float dt);
         virtual void render();
 
-        void setEngine(Engine *engine);
         void setUnits();
         double getManifoldPressureWithUnits(double ambientPressure);
 
-        Simulator *m_simulator;
-
-    private:
-        double getRpm() const;
-        double getRedline() const;
-        double getSpeed() const;
-        double getManifoldPressure() const;
-
     protected:
-        Engine *m_engine;
-
         void renderTachSpeedCluster(const Bounds &bounds);
         void renderFuelAirCluster(const Bounds &bounds);
 

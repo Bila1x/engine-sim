@@ -37,6 +37,7 @@ class Camshaft : public Part {
         double sampleLobe(double theta) const;
 
         void setLobeCenterline(int lobe, double crankAngle) { m_lobeAngles[lobe] = crankAngle / 2; }
+        int getLobeCount() const { return m_lobes; }
         double getLobeCenterline(int lobe) const { return m_lobeAngles[lobe]; }
 
         double getAngle() const;

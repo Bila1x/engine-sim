@@ -96,9 +96,6 @@ EngineSimApplication::EngineSimApplication() {
     m_outputAudioBuffer = nullptr;
     m_audioSource = nullptr;
 
-    m_torque = 0;
-    m_dynoSpeed = 0;
-
     m_simulator = nullptr;
     m_engineView = nullptr;
     m_rightGaugeCluster = nullptr;
@@ -268,50 +265,14 @@ void EngineSimApplication::initialize() {
 #endif /* ATG_ENGINE_SIM_DISCORD_ENABLED */
 }
 
-void EngineSimApplication::process(float frame_dt) {
-    frame_dt = static_cast<float>(clamp(frame_dt, 1 / 200.0f, 1 / 30.0f));
-
-    double speed = 1.0 / 1.0;
-    if (isKeyDown(ysKey::Code::N1)) {
-        speed = 1 / 10.0;
-    }
-    else if (isKeyDown(ysKey::Code::N2)) {
-        speed = 1 / 100.0;
-    }
-    else if (isKeyDown(ysKey::Code::N3)) {
-        speed = 1 / 200.0;
-    }
-    else if (isKeyDown(ysKey::Code::N4)) {
-        speed = 1 / 500.0;
-    }
-    else if (isKeyDown(ysKey::Code::N5)) {
-        speed = 1 / 1000.0;
-    }
-
-    if (isKeyDown(ysKey::Code::F1)) {
-        m_displayAngle += frame_dt * 1.0f;
-    }
-    else if (isKeyDown(ysKey::Code::F2)) {
-        m_displayAngle -= frame_dt * 1.0f;
-    }
-    else if (processKeyDown(ysKey::Code::F3)) {
-        m_displayAngle = 0.0f;
-    }
-
-    const float controllerView = getControllerAxis(ControllerMapping::Action::ViewRotate);
-    if (controllerView != 0.0f) {
-        m_displayAngle += controllerView * frame_dt * 1.5f;
-    }
-
-    m_simulator->setSimulationSpeed(speed);
-
+void EngineSimApplication::process() {
     const double avgFramerate = clamp(m_engine.GetAverageFramerate(), 30.0f, 1000.0f);
     m_simulator->startFrame(1 / avgFramerate);
 
     auto proc_t0 = std::chrono::steady_clock::now();
     const int iterationCount = m_simulator->getFrameIterationCount();
     while (m_simulator->simulateStep()) {
-        m_oscCluster->sample();
+        m_snapshots.telemetry().sampleStep(m_simulator);
     }
 
     auto proc_t1 = std::chrono::steady_clock::now();
@@ -320,7 +281,7 @@ void EngineSimApplication::process(float frame_dt) {
 
     auto duration = proc_t1 - proc_t0;
     if (iterationCount > 0) {
-        m_performanceCluster->addTimePerTimestepSample(
+        m_snapshots.telemetry().addTimePerTimestepSample(
             (duration.count() / 1E9) / iterationCount);
     }
 
@@ -353,7 +314,7 @@ void EngineSimApplication::process(float frame_dt) {
     for (SampleOffset i = 0; i < (SampleOffset)readSamples && i < maxWrite; ++i) {
         const int16_t sample = samples[i];
         if (m_oscillatorSampleOffset % 4 == 0) {
-            m_oscCluster->getAudioWaveformOscilloscope()->addDataPoint(
+            m_snapshots.telemetry().audioWaveform.add(
                 m_oscillatorSampleOffset,
                 sample / (float)(INT16_MAX));
         }
@@ -388,9 +349,9 @@ void EngineSimApplication::process(float frame_dt) {
         m_audioBuffer.m_writePointer,
         m_audioBuffer.offsetDelta(m_audioBuffer.m_writePointer, m_audioSource->GetCurrentPosition()));
 
-    m_performanceCluster->addInputBufferUsageSample(
+    m_snapshots.telemetry().addInputBufferUsageSample(
         (double)m_simulator->getSynthesizerInputLatency() / m_simulator->getSynthesizerInputLatencyTarget());
-    m_performanceCluster->addAudioLatencySample(
+    m_snapshots.telemetry().addAudioLatencySample(
         m_audioBuffer.offsetDelta(m_audioSource->GetCurrentWritePosition(), m_audioBuffer.m_writePointer) / (44100 * 0.1));
 }
 
@@ -471,7 +432,7 @@ void EngineSimApplication::run() {
         }
 
         if (processKeyDown(ysKey::Code::Return) || processControllerActionDown(ControllerMapping::Action::Reload)) {
-            reloadScript(m_carScript);
+            m_reloadRequested = true;
         }
 
         if (processKeyDown(ysKey::Code::L) || processControllerActionDown(ControllerMapping::Action::CarList)) {
@@ -506,7 +467,14 @@ void EngineSimApplication::run() {
 
         updateScreenSizeStability();
 
+        if (m_reloadRequested) {
+            m_reloadRequested = false;
+            reloadScript(m_carScript);
+        }
+
+        processViewInput(m_engine.GetFrameLength());
         processEngineInput();
+        m_controls.applyTo(m_simulator);
 
         if (processKeyDown(ysKey::Code::Insert) &&
             m_engine.GetGameWindow()->IsActive()) {
@@ -523,8 +491,10 @@ void EngineSimApplication::run() {
         }
 
         if (!m_paused || processKeyDown(ysKey::Code::Right)) {
-            process(m_engine.GetFrameLength());
+            process();
         }
+
+        m_snapshots.publish();
 
         m_uiManager.update(m_engine.GetFrameLength());
 
@@ -594,8 +564,6 @@ void EngineSimApplication::loadEngine(
 
     m_simulator = engine->createSimulator(vehicle, transmission);
 
-    createObjects(engine);
-
     m_viewParameters.Layer1 = engine->getMaxDepth();
     if (m_viewParameters.Layer0 >= m_viewParameters.Layer1) {
         m_viewParameters.Layer0 = 0; // The previous engine had more layers
@@ -603,14 +571,17 @@ void EngineSimApplication::loadEngine(
 
     engine->calculateDisplacement();
 
-    m_simulator->setSimulationFrequency(engine->getSimulationFrequency());
+    m_controls = SimulationControls();
+    m_controls.simulationFrequency = static_cast<int>(engine->getSimulationFrequency());
+    m_controls.audio = m_simulator->synthesizer().getAudioParameters();
+    m_controls.audio.inputSampleNoise = static_cast<float>(engine->getInitialJitter());
+    m_controls.audio.airNoise = static_cast<float>(engine->getInitialNoise());
+    m_controls.audio.dF_F_mix = static_cast<float>(engine->getInitialHighFrequencyGain());
+    m_controls.audio.cabin = m_inCabin ? 1.0f : 0.0f;
+    m_controls.applyTo(m_simulator);
 
-    Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-    audioParams.inputSampleNoise = static_cast<float>(engine->getInitialJitter());
-    audioParams.airNoise = static_cast<float>(engine->getInitialNoise());
-    audioParams.dF_F_mix = static_cast<float>(engine->getInitialHighFrequencyGain());
-    audioParams.cabin = m_inCabin ? 1.0f : 0.0f;
-    m_simulator->synthesizer().setAudioParameters(audioParams);
+    m_snapshots.load(m_simulator);
+    createObjects();
 
     for (int i = 0; i < engine->getExhaustSystemCount(); ++i) {
         ImpulseResponse *response = engine->getExhaustSystem(i)->getImpulseResponse();
@@ -694,42 +665,41 @@ void EngineSimApplication::configure(const ApplicationSettings &settings) {
     m_green = ysColor::srgbiToLinear(m_applicationSettings.colorGreen);
 }
 
-void EngineSimApplication::createObjects(Engine *engine) {
-    for (int i = 0; i < engine->getCylinderCount(); ++i) {
+void EngineSimApplication::createObjects() {
+    const EngineDescription &engine = *getSnapshot().engine;
+    for (int i = 0; i < static_cast<int>(engine.cylinders.size()); ++i) {
         ConnectingRodObject *rodObject = new ConnectingRodObject;
         rodObject->initialize(this);
-        rodObject->m_connectingRod = engine->getConnectingRod(i);
+        rodObject->m_cylinder = i;
         m_objects.push_back(rodObject);
 
         PistonObject *pistonObject = new PistonObject;
         pistonObject->initialize(this);
-        pistonObject->m_piston = engine->getPiston(i);
+        pistonObject->m_cylinder = i;
         m_objects.push_back(pistonObject);
 
         CombustionChamberObject *ccObject = new CombustionChamberObject;
         ccObject->initialize(this);
-        ccObject->m_chamber = engine->getChamber(i);
+        ccObject->m_cylinder = i;
         m_objects.push_back(ccObject);
     }
 
-    for (int i = 0; i < engine->getCrankshaftCount(); ++i) {
+    for (int i = 0; i < static_cast<int>(engine.crankshafts.size()); ++i) {
         CrankshaftObject *crankshaftObject = new CrankshaftObject;
         crankshaftObject->initialize(this);
-        crankshaftObject->m_crankshaft = engine->getCrankshaft(i);
+        crankshaftObject->m_crankshaft = i;
         m_objects.push_back(crankshaftObject);
     }
 
-    for (int i = 0; i < engine->getCylinderBankCount(); ++i) {
+    for (int i = 0; i < static_cast<int>(engine.banks.size()); ++i) {
         CylinderBankObject *cbObject = new CylinderBankObject;
         cbObject->initialize(this);
-        cbObject->m_bank = engine->getCylinderBank(i);
-        cbObject->m_head = engine->getHead(i);
+        cbObject->m_bank = i;
         m_objects.push_back(cbObject);
 
         CylinderHeadObject *chObject = new CylinderHeadObject;
         chObject->initialize(this);
-        chObject->m_head = engine->getHead(i);
-        chObject->m_engine = engine;
+        chObject->m_bank = i;
         m_objects.push_back(chObject);
     }
 }
@@ -950,9 +920,44 @@ bool EngineSimApplication::loadScript(const std::string &carScript) {
     return true;
 }
 
+void EngineSimApplication::processViewInput(float dt) {
+    dt = static_cast<float>(clamp(dt, 1 / 200.0f, 1 / 30.0f));
+
+    if (isKeyDown(ysKey::Code::F1)) {
+        m_displayAngle += dt * 1.0f;
+    }
+    else if (isKeyDown(ysKey::Code::F2)) {
+        m_displayAngle -= dt * 1.0f;
+    }
+    else if (processKeyDown(ysKey::Code::F3)) {
+        m_displayAngle = 0.0f;
+    }
+
+    const float controllerView = getControllerAxis(ControllerMapping::Action::ViewRotate);
+    if (controllerView != 0.0f) {
+        m_displayAngle += controllerView * dt * 1.5f;
+    }
+}
+
 void EngineSimApplication::processEngineInput() {
-    if (m_iceEngine == nullptr) {
-        return;
+    const SimulationSnapshot &snapshot = getSnapshot();
+    const EngineDescription &engine = *snapshot.engine;
+
+    m_controls.simulationSpeed = 1.0;
+    if (isKeyDown(ysKey::Code::N1)) {
+        m_controls.simulationSpeed = 1 / 10.0;
+    }
+    else if (isKeyDown(ysKey::Code::N2)) {
+        m_controls.simulationSpeed = 1 / 100.0;
+    }
+    else if (isKeyDown(ysKey::Code::N3)) {
+        m_controls.simulationSpeed = 1 / 200.0;
+    }
+    else if (isKeyDown(ysKey::Code::N4)) {
+        m_controls.simulationSpeed = 1 / 500.0;
+    }
+    else if (isKeyDown(ysKey::Code::N5)) {
+        m_controls.simulationSpeed = 1 / 1000.0;
     }
 
     const float dt = m_engine.GetFrameLength();
@@ -968,96 +973,89 @@ void EngineSimApplication::processEngineInput() {
             ? 0.001
             : 0.01;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.volume = clamp(audioParams.volume + mouseWheelDelta * rate * dt);
+        Synthesizer::AudioParameters &audio = m_controls.audio;
+        audio.volume = clamp(audio.volume + mouseWheelDelta * rate * dt);
 
-        m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[Z] - Set volume to " + std::to_string(audioParams.volume));
+        m_infoCluster->setLogMessage("[Z] - Set volume to " + std::to_string(audio.volume));
     }
     else if (isKeyDown(ysKey::Code::X)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.convolution = clamp(audioParams.convolution + mouseWheelDelta * rate * dt);
+        Synthesizer::AudioParameters &audio = m_controls.audio;
+        audio.convolution = clamp(audio.convolution + mouseWheelDelta * rate * dt);
 
-        m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[X] - Set convolution level to " + std::to_string(audioParams.convolution));
+        m_infoCluster->setLogMessage("[X] - Set convolution level to " + std::to_string(audio.convolution));
     }
     else if (isKeyDown(ysKey::Code::C)) {
         const double rate = fineControlMode
             ? 0.00001
             : 0.001;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.dF_F_mix = clamp(audioParams.dF_F_mix + mouseWheelDelta * rate * dt);
+        Synthesizer::AudioParameters &audio = m_controls.audio;
+        audio.dF_F_mix = clamp(audio.dF_F_mix + mouseWheelDelta * rate * dt);
 
-        m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[C] - Set high freq. gain to " + std::to_string(audioParams.dF_F_mix));
+        m_infoCluster->setLogMessage("[C] - Set high freq. gain to " + std::to_string(audio.dF_F_mix));
     }
     else if (isKeyDown(ysKey::Code::V)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.airNoise = clamp(audioParams.airNoise + mouseWheelDelta * rate * dt);
+        Synthesizer::AudioParameters &audio = m_controls.audio;
+        audio.airNoise = clamp(audio.airNoise + mouseWheelDelta * rate * dt);
 
-        m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[V] - Set low freq. noise to " + std::to_string(audioParams.airNoise));
+        m_infoCluster->setLogMessage("[V] - Set low freq. noise to " + std::to_string(audio.airNoise));
     }
     else if (isKeyDown(ysKey::Code::B)) {
         const double rate = fineControlMode
             ? 0.001
             : 0.01;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.inputSampleNoise = clamp(audioParams.inputSampleNoise + mouseWheelDelta * rate * dt);
+        Synthesizer::AudioParameters &audio = m_controls.audio;
+        audio.inputSampleNoise = clamp(audio.inputSampleNoise + mouseWheelDelta * rate * dt);
 
-        m_simulator->synthesizer().setAudioParameters(audioParams);
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[B] - Set high freq. noise to " + std::to_string(audioParams.inputSampleNoise));
+        m_infoCluster->setLogMessage("[B] - Set high freq. noise to " + std::to_string(audio.inputSampleNoise));
     }
     else if (isKeyDown(ysKey::Code::N)) {
         const double rate = fineControlMode
             ? 10.0
             : 100.0;
 
-        const double newSimulationFrequency = clamp(
-            m_simulator->getSimulationFrequency() + mouseWheelDelta * rate * dt,
-            400.0, 400000.0);
-
-        m_simulator->setSimulationFrequency(newSimulationFrequency);
+        m_controls.simulationFrequency = static_cast<int>(clamp(
+            m_controls.simulationFrequency + mouseWheelDelta * rate * dt,
+            400.0, 400000.0));
         fineControlInUse = true;
 
-        m_infoCluster->setLogMessage("[N] - Set simulation freq to " + std::to_string(m_simulator->getSimulationFrequency()));
+        m_infoCluster->setLogMessage("[N] - Set simulation freq to " + std::to_string(m_controls.simulationFrequency));
     }
-    else if (isKeyDown(ysKey::Code::G) && m_simulator->m_dyno.m_hold) {
+    else if (isKeyDown(ysKey::Code::G) && m_controls.dynoHold) {
         if (mouseWheelDelta > 0) {
-            m_dynoSpeed += m_iceEngine->getDynoHoldStep();
+            m_controls.dynoSpeed += engine.dynoHoldStep;
         }
         else if (mouseWheelDelta < 0) {
-            m_dynoSpeed -= m_iceEngine->getDynoHoldStep();
+            m_controls.dynoSpeed -= engine.dynoHoldStep;
         }
 
-        m_dynoSpeed = clamp(m_dynoSpeed, m_iceEngine->getDynoMinSpeed(), m_iceEngine->getDynoMaxSpeed());
+        m_controls.dynoSpeed = clamp(m_controls.dynoSpeed, engine.dynoMinSpeed, engine.dynoMaxSpeed);
 
-        m_infoCluster->setLogMessage("[G] - Set dyno speed to " + std::to_string(units::toRpm(m_dynoSpeed)));
+        m_infoCluster->setLogMessage("[G] - Set dyno speed to " + std::to_string(units::toRpm(m_controls.dynoSpeed)));
         fineControlInUse = true;
     }
 
     int holdSpeedDirection = 0;
-    if (m_simulator->m_dyno.m_hold) {
+    if (m_controls.dynoHold) {
         const bool up = isControllerActionDown(ControllerMapping::Action::HoldSpeedUp);
         const bool down = isControllerActionDown(ControllerMapping::Action::HoldSpeedDown);
         if (up && !down) holdSpeedDirection = 1;
@@ -1081,9 +1079,9 @@ void EngineSimApplication::processEngineInput() {
     }
 
     if (changeHoldSpeed) {
-        m_dynoSpeed += holdSpeedDirection * m_iceEngine->getDynoHoldStep();
-        m_dynoSpeed = clamp(m_dynoSpeed, m_iceEngine->getDynoMinSpeed(), m_iceEngine->getDynoMaxSpeed());
-        m_infoCluster->setLogMessage("Set dyno speed to " + std::to_string(units::toRpm(m_dynoSpeed)));
+        m_controls.dynoSpeed += holdSpeedDirection * engine.dynoHoldStep;
+        m_controls.dynoSpeed = clamp(m_controls.dynoSpeed, engine.dynoMinSpeed, engine.dynoMaxSpeed);
+        m_infoCluster->setLogMessage("Set dyno speed to " + std::to_string(units::toRpm(m_controls.dynoSpeed)));
     }
 
     const double prevTargetThrottle = m_targetSpeedSetting;
@@ -1114,10 +1112,10 @@ void EngineSimApplication::processEngineInput() {
     const double targetThrottle = controllerThrottle > 0.0 ? controllerThrottle : m_targetSpeedSetting;
     m_speedSetting = targetThrottle * 0.5 + 0.5 * m_speedSetting;
 
-    m_iceEngine->setSpeedControl(m_speedSetting);
+    m_controls.speedControl = m_speedSetting;
     if (processKeyDown(ysKey::Code::M)) {
         const int currentLayer = getViewParameters().Layer0;
-        if (currentLayer + 1 < m_iceEngine->getMaxDepth()) {
+        if (currentLayer + 1 < engine.maxDepth) {
             setViewLayer(currentLayer + 1);
         }
 
@@ -1134,9 +1132,7 @@ void EngineSimApplication::processEngineInput() {
     if (processKeyDown(ysKey::Code::P) || processControllerActionDown(ControllerMapping::Action::Cabin)) {
         m_inCabin = !m_inCabin;
 
-        Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-        audioParams.cabin = m_inCabin ? 1.0f : 0.0f;
-        m_simulator->synthesizer().setAudioParameters(audioParams);
+        m_controls.audio.cabin = m_inCabin ? 1.0f : 0.0f;
 
         m_infoCluster->setLogMessage(m_inCabin
             ? "Listening from the cabin"
@@ -1144,84 +1140,82 @@ void EngineSimApplication::processEngineInput() {
     }
 
     if (processKeyDown(ysKey::Code::D) || processControllerActionDown(ControllerMapping::Action::Dyno)) {
-        m_simulator->m_dyno.m_enabled = !m_simulator->m_dyno.m_enabled;
+        m_controls.dynoEnabled = !m_controls.dynoEnabled;
 
-        const std::string msg = m_simulator->m_dyno.m_enabled
+        const std::string msg = m_controls.dynoEnabled
             ? "DYNOMOMETER ENABLED"
             : "DYNOMOMETER DISABLED";
         m_infoCluster->setLogMessage(msg);
     }
 
     if (processKeyDown(ysKey::Code::H) || processControllerActionDown(ControllerMapping::Action::RpmHold)) {
-        m_simulator->m_dyno.m_hold = !m_simulator->m_dyno.m_hold;
+        m_controls.dynoHold = !m_controls.dynoHold;
 
-        const std::string msg = m_simulator->m_dyno.m_hold
-            ? m_simulator->m_dyno.m_enabled ? "HOLD ENABLED" : "HOLD ON STANDBY [ENABLE DYNO. FOR HOLD]"
+        const std::string msg = m_controls.dynoHold
+            ? m_controls.dynoEnabled ? "HOLD ENABLED" : "HOLD ON STANDBY [ENABLE DYNO. FOR HOLD]"
             : "HOLD DISABLED";
         m_infoCluster->setLogMessage(msg);
     }
 
-    if (m_simulator->m_dyno.m_enabled) {
-        if (!m_simulator->m_dyno.m_hold) {
-            if (m_simulator->getFilteredDynoTorque() > units::torque(1.0, units::ft_lb)) {
-                m_dynoSpeed += units::rpm(500) * dt;
+    if (m_controls.dynoEnabled) {
+        if (!m_controls.dynoHold) {
+            if (snapshot.dynoTorque > units::torque(1.0, units::ft_lb)) {
+                m_controls.dynoSpeed += units::rpm(500) * dt;
             }
             else {
-                m_dynoSpeed *= (1 / (1 + dt));
+                m_controls.dynoSpeed *= (1 / (1 + dt));
             }
 
-            if (m_dynoSpeed > m_iceEngine->getRedline()) {
-                m_simulator->m_dyno.m_enabled = false;
-                m_dynoSpeed = units::rpm(0);
+            if (m_controls.dynoSpeed > engine.redline) {
+                m_controls.dynoEnabled = false;
+                m_controls.dynoSpeed = units::rpm(0);
             }
         }
     }
     else {
-        if (!m_simulator->m_dyno.m_hold) {
-            m_dynoSpeed = units::rpm(0);
+        if (!m_controls.dynoHold) {
+            m_controls.dynoSpeed = units::rpm(0);
         }
     }
 
-    m_dynoSpeed = clamp(m_dynoSpeed, m_iceEngine->getDynoMinSpeed(), m_iceEngine->getDynoMaxSpeed());
-    m_simulator->m_dyno.m_rotationSpeed = m_dynoSpeed;
+    m_controls.dynoSpeed = clamp(m_controls.dynoSpeed, engine.dynoMinSpeed, engine.dynoMaxSpeed);
 
-    const bool prevStarterEnabled = m_simulator->m_starterMotor.m_enabled;
+    const bool prevStarterEnabled = m_controls.starterEnabled;
     if (isKeyDown(ysKey::Code::S) || isControllerActionDown(ControllerMapping::Action::Starter)) {
-        m_simulator->m_starterMotor.m_enabled = true;
+        m_controls.starterEnabled = true;
     }
     else {
-        m_simulator->m_starterMotor.m_enabled = false;
+        m_controls.starterEnabled = false;
     }
 
-    if (prevStarterEnabled != m_simulator->m_starterMotor.m_enabled) {
-        const std::string msg = m_simulator->m_starterMotor.m_enabled
+    if (prevStarterEnabled != m_controls.starterEnabled) {
+        const std::string msg = m_controls.starterEnabled
             ? "STARTER ENABLED"
             : "STARTER DISABLED";
         m_infoCluster->setLogMessage(msg);
     }
 
     if (processKeyDown(ysKey::Code::A) || processControllerActionDown(ControllerMapping::Action::Ignition)) {
-        m_simulator->getEngine()->getIgnitionModule()->m_enabled =
-            !m_simulator->getEngine()->getIgnitionModule()->m_enabled;
+        m_controls.ignitionEnabled = !m_controls.ignitionEnabled;
 
-        const std::string msg = m_simulator->getEngine()->getIgnitionModule()->m_enabled
+        const std::string msg = m_controls.ignitionEnabled
             ? "IGNITION ENABLED"
             : "IGNITION DISABLED";
         m_infoCluster->setLogMessage(msg);
     }
 
     if (processKeyDown(ysKey::Code::Up) || processControllerActionDown(ControllerMapping::Action::ShiftUp)) {
-        m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() + 1);
+        if (m_controls.gear + 1 < engine.gearCount) ++m_controls.gear;
 
         m_infoCluster->setLogMessage(
-            "UPSHIFTED TO " + std::to_string(m_simulator->getTransmission()->getGear() + 1));
+            "UPSHIFTED TO " + std::to_string(m_controls.gear + 1));
     }
     else if (processKeyDown(ysKey::Code::Down) || processControllerActionDown(ControllerMapping::Action::ShiftDown)) {
-        m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() - 1);
+        if (m_controls.gear > -1) --m_controls.gear;
 
-        if (m_simulator->getTransmission()->getGear() != -1) {
+        if (m_controls.gear != -1) {
             m_infoCluster->setLogMessage(
-                "DOWNSHIFTED TO " + std::to_string(m_simulator->getTransmission()->getGear() + 1));
+                "DOWNSHIFTED TO " + std::to_string(m_controls.gear + 1));
         }
         else {
             m_infoCluster->setLogMessage("SHIFTED TO NEUTRAL");
@@ -1256,7 +1250,7 @@ void EngineSimApplication::processEngineInput() {
 
     const double clutch_s = dt / (dt + clutchRC);
     m_clutchPressure = m_clutchPressure * (1 - clutch_s) + m_targetClutchPressure * clutch_s;
-    m_simulator->getTransmission()->setClutchPressure(m_clutchPressure);
+    m_controls.clutchPressure = m_clutchPressure;
 }
 
 void EngineSimApplication::renderScene() {
@@ -1401,17 +1395,7 @@ void EngineSimApplication::refreshUserInterface() {
     m_infoCluster = m_uiManager.getRoot()->addElement<InfoCluster>();
     m_carListView = m_uiManager.getRoot()->addElement<CarListView>();
 
-    m_infoCluster->setEngine(m_iceEngine);
     m_carListView->setCarList(&m_carList);
-    m_rightGaugeCluster->m_simulator = m_simulator;
-    m_rightGaugeCluster->setEngine(m_iceEngine);
-    m_oscCluster->setSimulator(m_simulator);
-    if (m_iceEngine != nullptr) {
-        m_oscCluster->setDynoMaxRange(units::toRpm(m_iceEngine->getRedline()));
-    }
-    m_performanceCluster->setSimulator(m_simulator);
-    m_loadSimulationCluster->setSimulator(m_simulator);
-    m_mixerCluster->setSimulator(m_simulator);
 }
 
 void EngineSimApplication::startRecording() {

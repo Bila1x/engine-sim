@@ -3,8 +3,9 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
 #include "gauge.h"
+
+#include <vector>
 
 class FiringOrderDisplay : public UiElement {
     public:
@@ -17,11 +18,8 @@ class FiringOrderDisplay : public UiElement {
         virtual void update(float dt);
         virtual void render();
 
-        Engine *m_engine;
-
     protected:
-        int m_cylinderCount;
-        float *m_cylinderLit;
+        std::vector<float> m_cylinderLit;
 };
 
 #endif /* ATG_ENGINE_SIM_FIRING_ORDER_DISPLAY_H */

@@ -1,11 +1,9 @@
 #include "../include/combustion_chamber_object.h"
 
-#include "../include/cylinder_bank.h"
 #include "../include/engine_sim_application.h"
-#include "../include/constants.h"
 
 CombustionChamberObject::CombustionChamberObject() {
-    m_chamber = nullptr;
+    m_cylinder = 0;
 }
 
 CombustionChamberObject::~CombustionChamberObject() {
@@ -14,16 +12,15 @@ CombustionChamberObject::~CombustionChamberObject() {
 
 void CombustionChamberObject::generateGeometry() {
     GeometryGenerator *gen = m_app->getGeometryGenerator();
-    CylinderHead *head = m_chamber->getCylinderHead();
-    CylinderBank *bank = head->getCylinderBank();
+    const SimulationSnapshot::Cylinder &cylinder = getSnapshot().cylinders[m_cylinder];
+    const EngineDescription::Bank &bank = getEngine().banks[getEngine().cylinders[m_cylinder].bank];
 
-    const float lineWidth = (float)m_chamber->m_flameEvent.travel_x * 2;
+    const float lineWidth = (float)cylinder.flameTravelX * 2;
     double flameTop_x, flameTop_y;
     double flameBottom_x, flameBottom_y;
-    double chamberHeight = head->getCombustionChamberVolume() / bank->boreSurfaceArea();
 
-    bank->getPositionAboveDeck(chamberHeight, &flameTop_x, &flameTop_y);
-    bank->getPositionAboveDeck(chamberHeight - m_chamber->m_flameEvent.travel_y, &flameBottom_x, &flameBottom_y);
+    bank.geometry.getPositionAboveDeck(bank.chamberHeight, &flameTop_x, &flameTop_y);
+    bank.geometry.getPositionAboveDeck(bank.chamberHeight - cylinder.flameTravelY, &flameBottom_x, &flameBottom_y);
 
     GeometryGenerator::Line2dParameters params;
     params.lineWidth = lineWidth;
@@ -42,12 +39,9 @@ void CombustionChamberObject::generateGeometry() {
 void CombustionChamberObject::render(const ViewParameters *view) {
     resetShader();
 
-    CylinderHead *head = m_chamber->getCylinderHead();
-    CylinderBank *bank = head->getCylinderBank();
-
-    Piston *frontmostPiston = getForemostPiston(bank, view->Layer0);
-    if (m_chamber->getPiston() == frontmostPiston) {
-        if (m_chamber->m_lit) {
+    const int bank = getEngine().cylinders[m_cylinder].bank;
+    if (m_cylinder == getEngine().foremostCylinder(bank, view->Layer0)) {
+        if (getSnapshot().cylinders[m_cylinder].lit) {
             m_app->getShaders()->SetBaseColor(
                 ysMath::Mul(
                     m_app->getOrange(),
