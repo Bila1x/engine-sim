@@ -26,7 +26,7 @@ class SimulationObject {
 
     protected:
         const SimulationSnapshot &getSnapshot() const;
-        const EngineDescription &getEngine() const;
+        const EngineDescription &getEngineDescription() const;
 
         void resetShader();
         void setTransform(

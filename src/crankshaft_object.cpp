@@ -22,7 +22,7 @@ void CrankshaftObject::render(const ViewParameters *view) {
     const ysVector grey1 = mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.6f);
     const ysVector grey2 = mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.2f);
 
-    const EngineDescription::Crankshaft &crankshaft = getEngine().crankshafts[m_crankshaft];
+    const EngineDescription::Crankshaft &crankshaft = getEngineDescription().crankshafts[m_crankshaft];
     const SimulationSnapshot::Body &body = getSnapshot().crankshafts[m_crankshaft];
     const int journalCount = static_cast<int>(crankshaft.rodJournalAngles.size());
     for (int i = 0; i < journalCount; ++i) {

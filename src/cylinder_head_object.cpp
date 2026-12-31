@@ -19,10 +19,10 @@ void CylinderHeadObject::render(const ViewParameters *view) {
 
     resetShader();
 
-    const EngineDescription::Bank &bank = getEngine().banks[m_bank];
+    const EngineDescription::Bank &bank = getEngineDescription().banks[m_bank];
     const double s = (float)bank.geometry.getBore() / 2.0f;
 
-    const int foremostCylinder = getEngine().foremostCylinder(m_bank, view->Layer0);
+    const int foremostCylinder = getEngineDescription().foremostCylinder(m_bank, view->Layer0);
     if (foremostCylinder == -1) return;
 
     const SimulationSnapshot::Head &head = getSnapshot().heads[m_bank];
@@ -130,7 +130,7 @@ void CylinderHeadObject::render(const ViewParameters *view) {
         ? 0.5f
         : -0.5f;
 
-    const int lobe = getEngine().cylinders[foremostCylinder].indexInBank;
+    const int lobe = getEngineDescription().cylinders[foremostCylinder].indexInBank;
 
     const float intakeLift = (float)cylinder.intakeValveLift;
     const ysMatrix T_intakeValve = ysMath::MatMult(

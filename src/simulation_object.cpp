@@ -34,7 +34,7 @@ const SimulationSnapshot &SimulationObject::getSnapshot() const {
     return m_app->getSnapshot();
 }
 
-const EngineDescription &SimulationObject::getEngine() const {
+const EngineDescription &SimulationObject::getEngineDescription() const {
     return *m_app->getSnapshot().engine;
 }
 

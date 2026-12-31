@@ -14,7 +14,7 @@ ConnectingRodObject::~ConnectingRodObject() {
 
 void ConnectingRodObject::generateGeometry() {
     GeometryGenerator *gen = m_app->getGeometryGenerator();
-    const EngineDescription::Cylinder &rod = getEngine().cylinders[m_cylinder];
+    const EngineDescription::Cylinder &rod = getEngineDescription().cylinders[m_cylinder];
 
     GeometryGenerator::Line2dParameters params;
     params.x0 = params.x1 = 0;
@@ -53,7 +53,7 @@ void ConnectingRodObject::generateGeometry() {
 }
 
 void ConnectingRodObject::render(const ViewParameters *view) {
-    const EngineDescription::Cylinder &rod = getEngine().cylinders[m_cylinder];
+    const EngineDescription::Cylinder &rod = getEngineDescription().cylinders[m_cylinder];
     const SimulationSnapshot::Body &body = getSnapshot().cylinders[m_cylinder].connectingRod;
     if (view->Sublayer != (rod.rodJournals.empty() ? 0 : 1)) return;
 

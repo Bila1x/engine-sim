@@ -13,8 +13,8 @@ PistonObject::~PistonObject() {
 
 void PistonObject::generateGeometry() {
     GeometryGenerator *gen = m_app->getGeometryGenerator();
-    const EngineDescription::Cylinder &cylinder = getEngine().cylinders[m_cylinder];
-    const double bore = getEngine().banks[cylinder.bank].geometry.getBore();
+    const EngineDescription::Cylinder &cylinder = getEngineDescription().cylinders[m_cylinder];
+    const double bore = getEngineDescription().banks[cylinder.bank].geometry.getBore();
 
     GeometryGenerator::Circle2dParameters circleParams;
     circleParams.center_x = 0.0f;
@@ -27,7 +27,7 @@ void PistonObject::generateGeometry() {
 }
 
 void PistonObject::render(const ViewParameters *view) {
-    const EngineDescription::Cylinder &cylinder = getEngine().cylinders[m_cylinder];
+    const EngineDescription::Cylinder &cylinder = getEngineDescription().cylinders[m_cylinder];
     const SimulationSnapshot::Body &body = getSnapshot().cylinders[m_cylinder].piston;
     const int layer = cylinder.layer;
     if (layer > view->Layer1 || layer < view->Layer0) return;
@@ -38,7 +38,7 @@ void PistonObject::render(const ViewParameters *view) {
     resetShader();
     setTransform(
         body,
-        (float)(getEngine().banks[cylinder.bank].geometry.getBore() / 2),
+        (float)(getEngineDescription().banks[cylinder.bank].geometry.getBore() / 2),
         0.0f,
         (float)(-cylinder.compressionHeight - cylinder.wristPinLocation));
 

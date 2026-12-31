@@ -11,8 +11,8 @@ CylinderBankObject::~CylinderBankObject() {
 }
 
 void CylinderBankObject::generateGeometry() {
-    const CylinderBank &bank = getEngine().banks[m_bank].geometry;
-    const double chamberHeight = getEngine().banks[m_bank].chamberHeight;
+    const CylinderBank &bank = getEngineDescription().banks[m_bank].geometry;
+    const double chamberHeight = getEngineDescription().banks[m_bank].chamberHeight;
 
     GeometryGenerator *gen = m_app->getGeometryGenerator();
 

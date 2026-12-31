@@ -13,7 +13,8 @@ CombustionChamberObject::~CombustionChamberObject() {
 void CombustionChamberObject::generateGeometry() {
     GeometryGenerator *gen = m_app->getGeometryGenerator();
     const SimulationSnapshot::Cylinder &cylinder = getSnapshot().cylinders[m_cylinder];
-    const EngineDescription::Bank &bank = getEngine().banks[getEngine().cylinders[m_cylinder].bank];
+    const EngineDescription &engine = getEngineDescription();
+    const EngineDescription::Bank &bank = engine.banks[engine.cylinders[m_cylinder].bank];
 
     const float lineWidth = (float)cylinder.flameTravelX * 2;
     double flameTop_x, flameTop_y;
@@ -39,8 +40,8 @@ void CombustionChamberObject::generateGeometry() {
 void CombustionChamberObject::render(const ViewParameters *view) {
     resetShader();
 
-    const int bank = getEngine().cylinders[m_cylinder].bank;
-    if (m_cylinder == getEngine().foremostCylinder(bank, view->Layer0)) {
+    const int bank = getEngineDescription().cylinders[m_cylinder].bank;
+    if (m_cylinder == getEngineDescription().foremostCylinder(bank, view->Layer0)) {
         if (getSnapshot().cylinders[m_cylinder].lit) {
             m_app->getShaders()->SetBaseColor(
                 ysMath::Mul(
