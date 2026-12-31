@@ -461,16 +461,17 @@ void EngineSimApplication::run() {
             m_displayAngle = 0.0f;
         }
 
+        // Before the window size is read, which a reload can change
+        if (m_reloadRequested) {
+            m_reloadRequested = false;
+            reloadScript(m_carScript);
+        }
+
         m_gameWindowHeight = m_engine.GetGameWindow()->GetGameHeight();
         m_screenHeight = m_engine.GetGameWindow()->GetScreenHeight();
         m_screenWidth = m_engine.GetGameWindow()->GetScreenWidth();
 
         updateScreenSizeStability();
-
-        if (m_reloadRequested) {
-            m_reloadRequested = false;
-            reloadScript(m_carScript);
-        }
 
         processViewInput(m_engine.GetFrameLength());
         processEngineInput();
