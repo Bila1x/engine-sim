@@ -153,6 +153,7 @@ TEST(CompilerTests, SharedManifoldVolumeEvensOutThePorts) {
 // nodes happen to be in memory. That changes from one load to the next.
 TEST(CompilerTests, OrdersExhaustsAndIntakesAsTheCylindersNameThem) {
     // An exhaust and an intake of its own for each cylinder but the last, which shares the first's
+    // Declared in reverse, because a first load tends to put nodes in memory in the order declared
     std::string source = mustang();
     std::string parts;
     for (int i = 0; i < 6; ++i) {
@@ -164,9 +165,10 @@ TEST(CompilerTests, OrdersExhaustsAndIntakesAsTheCylindersNameThem) {
         if (i == 5) break;
 
         const std::string length = std::to_string(10 + i) + ".0 * units.inch";
-        parts += "    intake intake_" + number + "(runner_length: " + length + ")\n";
-        parts += "    exhaust_system exhaust_" + number
-            + "(es_params, length: " + length + ", impulse_response: stock_exhaust)\n";
+        parts = "    intake intake_" + number + "(runner_length: " + length + ")\n"
+            + "    exhaust_system exhaust_" + number
+            + "(es_params, length: " + length + ", impulse_response: stock_exhaust)\n"
+            + parts;
     }
     const std::string next = "    cylinder_bank_parameters bank_params(";
     source = replace(source, next, parts + next);
