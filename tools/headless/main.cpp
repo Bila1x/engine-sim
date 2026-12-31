@@ -23,6 +23,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -120,10 +121,11 @@ private:
     std::string m_path;
 };
 
-// Renders one frame's sound at a time in the background.
+// Renders one frame's sound at a time in the background, and appends it to `audio`.
 class AudioThread {
 public:
-    explicit AudioThread(Synthesizer &synth) : m_synth(synth), m_thread([this] { run(); }) {}
+    AudioThread(Synthesizer &synth, std::vector<float> &audio)
+        : m_synth(synth), m_audio(audio), m_thread([this] { run(); }) {}
 
     ~AudioThread() {
         {
@@ -134,8 +136,9 @@ public:
         m_thread.join();
     }
 
-    // Starts on all input written so far. Call finish() first.
+    // Finishes the block before, then starts on all input written since.
     void start() {
+        finish();
         // Taken here, not in the background: the simulator goes on writing input, and
         // chooses its number of steps by how much is waiting
         m_block = m_synth.takeInput(m_synth.availableInputSamples());
@@ -147,11 +150,12 @@ public:
         m_changed.notify_all();
     }
 
-    // Waits for the sound of the last start(), which stays valid until the next.
-    const std::vector<float> &finish() {
+    // Waits for the sound of the last start(), if it isn't in `audio` yet.
+    void finish() {
         std::unique_lock<std::mutex> lock(m_lock);
         m_changed.wait(lock, [this] { return !m_busy; });
-        return m_samples;
+        m_audio.insert(m_audio.end(), m_samples.begin(), m_samples.end());
+        m_samples.clear();
     }
 
 private:
@@ -170,6 +174,7 @@ private:
     }
 
     Synthesizer &m_synth;
+    std::vector<float> &m_audio; // Only touched by the thread that calls finish()
     Synthesizer::InputBlock m_block; // This and the samples belong to the thread while busy
     std::vector<float> m_samples;
     std::mutex m_lock;
@@ -241,7 +246,7 @@ public:
                 samples.data(), unsigned(samples.size()), float(ir->getVolume()), i);
         }
 
-        m_audioThread = std::make_unique<AudioThread>(synth);
+        m_audioThread = std::make_unique<AudioThread>(synth, m_audio);
     }
 
     Engine *engine() const { return m_engine; }
@@ -260,20 +265,11 @@ public:
         m_simulator->endFrame();
         m_time += steps * m_simulator->getTimestep();
 
-        finishAudio();
-        if (steps > 0) {
-            m_audioThread->start();
-            m_rendering = true;
-        }
+        m_audioThread->start();
     }
 
     // Waits for the sound of the last frame and adds it to m_audio.
-    void finishAudio() {
-        if (!m_rendering) return;
-        const std::vector<float> &samples = m_audioThread->finish();
-        m_audio.insert(m_audio.end(), samples.begin(), samples.end());
-        m_rendering = false;
-    }
+    void finishAudio() { m_audioThread->finish(); }
 
     // A centrifugal clutch: it bites harder the further the revs are above the launch
     // speed, so they settle where it passes on exactly the engine's torque, whatever the
@@ -298,7 +294,6 @@ private:
     Transmission *m_transmission = nullptr;
     Simulator *m_simulator = nullptr;
     double m_time = 0;
-    bool m_rendering = false; // A frame's sound isn't in m_audio yet
     std::unique_ptr<AudioThread> m_audioThread;
 };
 
@@ -379,7 +374,7 @@ public:
     // Drops everything recorded so far, so that the WAV and CSV both start here.
     void record() {
         m_session.clearAudio();
-        m_rowOpen = false;
+        m_pendingRow.reset();
         m_recordStart = m_session.time();
         if (!m_csvPath.empty()) {
             // Closing first matters: rows still buffered would land in the new file
@@ -424,9 +419,7 @@ public:
                 << m_session.engine()->getManifoldPressure() / 1000 << ',' << mph() << ','
                 << m_session.transmission()->getGear() + 1 << ',' << m_clutch.value << ','
                 << torque() << ',' << power() << ',';
-            m_rowOpen = true;
-            m_rowAudioStart = m_session.m_audio.size();
-            m_rowShouldRun = m_shouldRun;
+            m_pendingRow = PendingRow{m_session.m_audio.size(), m_shouldRun};
         }
     }
 
@@ -489,15 +482,21 @@ public:
     Ramp m_throttle, m_clutch, m_dynoRpm;
 
 private:
+    // A telemetry row that still lacks its peak_audio and should_run
+    struct PendingRow {
+        size_t audioStart;
+        bool shouldRun;
+    };
+
     // Ends the telemetry row of the frame before, now that its sound is in m_audio.
     void finishRow() {
-        if (!m_rowOpen) return;
+        if (!m_pendingRow) return;
         float peak = 0;
-        for (size_t i = m_rowAudioStart; i < m_session.m_audio.size(); ++i) {
+        for (size_t i = m_pendingRow->audioStart; i < m_session.m_audio.size(); ++i) {
             peak = std::max(peak, std::abs(m_session.m_audio[i]));
         }
-        m_csv << peak << ',' << m_rowShouldRun << '\n';
-        m_rowOpen = false;
+        m_csv << peak << ',' << m_pendingRow->shouldRun << '\n';
+        m_pendingRow.reset();
     }
 
     // The simulator has no idle control, so engines tend to stall when the throttle
@@ -628,9 +627,7 @@ private:
     bool m_running = false;
     bool m_shouldRun = false; // Fired and not switched off, so silence is a fault
     long m_frames = 0;
-    bool m_rowOpen = false; // The last telemetry row still lacks its peak_audio and should_run
-    bool m_rowShouldRun = false;
-    size_t m_rowAudioStart = 0;
+    std::optional<PendingRow> m_pendingRow;
     std::string m_where; // File and line of the current command
 };
 
