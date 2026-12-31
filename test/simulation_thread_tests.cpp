@@ -23,19 +23,22 @@ double secondsSince(Clock::time_point start) {
 // A car on its own thread, playing to a device that takes sound as fast as a real one
 class RunningCar {
     public:
-        explicit RunningCar(const char *script, const SimulationControls &controls = {})
+        explicit RunningCar(
+            const char *script,
+            const SimulationControls &controls = {},
+            bool paused = false)
             : m_car(std::make_unique<Car>(script))
         {
-            start(controls);
+            start(controls, paused);
         }
 
         ~RunningCar() { thread.stop(); }
 
-        void replace(const char *script, const SimulationControls &controls) {
+        void replace(const char *script, const SimulationControls &controls, bool paused = false) {
             thread.stop();
             m_car.reset();
             m_car = std::make_unique<Car>(script);
-            start(controls);
+            start(controls, paused);
         }
 
         // Draws until the condition holds, and returns whether it came to that
@@ -66,7 +69,7 @@ class RunningCar {
         std::atomic<double> secondsSimulated{ 0 };
 
     private:
-        void start(const SimulationControls &controls) {
+        void start(const SimulationControls &controls, bool paused) {
             Simulator *simulator = m_car->simulator;
             const int16_t unfiltered = INT16_MAX;
             for (int i = 0; i < m_car->engine()->getExhaustSystemCount(); ++i) {
@@ -78,7 +81,7 @@ class RunningCar {
 
             const Clock::time_point begin = Clock::now();
             int due = 0;
-            thread.start(simulator, &publisher, controls, false, [=]() mutable {
+            thread.start(simulator, &publisher, controls, paused, [=]() mutable {
                 const int newSamples = static_cast<int>(secondsSince(begin) * 44100) - due;
                 due += newSamples;
                 std::vector<int16_t> sound(newSamples);
@@ -188,6 +191,30 @@ TEST(SimulationThreadTests, StartsAfreshWithAnotherCar) {
     EXPECT_FALSE(snapshot.ignitionEnabled);
     EXPECT_FALSE(snapshot.starterEnabled);
     EXPECT_LT(snapshot.rpm, 1);
+}
+
+TEST(SimulationThreadTests, StaysPausedAcrossCarSwitch) {
+    RunningCar car(Mustang, cranking());
+    ASSERT_TRUE(car.drawUntil([](const SimulationSnapshot &snapshot) { return snapshot.rpm > 50; }));
+
+    car.replace(GmLs, cranking(), true);
+    ASSERT_TRUE(car.waitForTicks());
+    const double initialAngle = car.publisher.latest().crankshafts[0].theta;
+    EXPECT_EQ(car.publisher.latest().engine->cylinders.size(), 8u);
+    EXPECT_TRUE(car.publisher.latest().starterEnabled);
+
+    ASSERT_TRUE(car.waitForTicks());
+    EXPECT_EQ(car.publisher.latest().crankshafts[0].theta, initialAngle);
+
+    car.thread.step();
+    ASSERT_TRUE(car.waitForTicks());
+    const double steppedAngle = car.publisher.latest().crankshafts[0].theta;
+    EXPECT_NE(steppedAngle, initialAngle);
+    ASSERT_TRUE(car.waitForTicks());
+    EXPECT_EQ(car.publisher.latest().crankshafts[0].theta, steppedAngle);
+
+    car.thread.setControls(cranking(), false);
+    EXPECT_TRUE(car.drawUntil([](const SimulationSnapshot &snapshot) { return snapshot.rpm > 50; }));
 }
 
 // Hangs if it can miss the request to stop

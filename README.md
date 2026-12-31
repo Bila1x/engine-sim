@@ -38,6 +38,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | Shift | Clutch (hold spacebar at the same time to slowly engage/disengage) |
 | Up Arrow | Up Gear | 
 | Down Arrow | Down Gear | 
+| Right Arrow | Advance one tick while paused |
 | Z + Scroll | Volume |
 | X + Scroll | Convolution Level |
 | C + Scroll | High frequency gain |
@@ -45,6 +46,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | B + Scroll | High frequency noise |
 | N + Scroll | Simulation frequency |
 | P | Listen from inside the cabin, or from outside again |
+| K | Pause or resume the simulation |
 | M | Increase view layer |
 | , | Decrease view layer |
 | L | Choose a car (Up/Down to move, Enter to load, Escape to close) |
@@ -78,9 +80,10 @@ The Linux app polls the first connected SDL2 game controller, including one conn
 
 To customize the mapping, copy `configuration/controller.conf` to
 `~/.config/engine-sim/controller.conf` (or `$XDG_CONFIG_HOME/engine-sim/controller.conf`) and edit
-the entries you want. Missing entries keep the default values. The same file sets the dead zones:
-raise `stick_deadzone` if the view turns by itself, or `trigger_deadzone` if the throttle or clutch
-acts with the trigger released. Changes apply on restart.
+the entries you want. Missing entries keep the default values. Use `none` to leave an action
+unbound — `pause` starts unbound because every button is already assigned. The same file sets the
+dead zones: raise `stick_deadzone` if the view turns by itself, or `trigger_deadzone` if the
+throttle or clutch acts with the trigger released. Changes apply on restart.
 
 ### Using the RPM hold
 The RPM hold feature will hold the engine at a specific RPM and also measure the engine's horsepower and torque at that RPM. You can enable RPM hold by pressing the `H` key. **You must then enable the dynomometer** (press the `D` key) in order for the RPM hold to take effect. To change the hold speed, hold the `G` key and scroll with the mouse wheel. The RPM hold will be shown on the `DYNO. SPEED` gauge in the lower left of the screen.
