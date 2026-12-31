@@ -879,3 +879,192 @@ TEST(GasSystemTests, ClosedEndStopsTheGas) {
     EXPECT_NEAR(port.velocity_x(), 100.0 * 0.368, 1.0); // e^-1
     EXPECT_NEAR(port.totalEnergy(), energy, 1E-9 * energy);
 }
+
+TEST(GasSystemTests, ZeroFlowConstantLeavesSystemsUnchanged) {
+    // Two-system flow with pressure differential and nonzero velocity
+    GasSystem s0, s1;
+    s0.initialize(units::pressure(3.0, units::atm), units::volume(500.0, units::cc), units::celcius(25.0));
+    s0.setGeometry(units::distance(10.0, units::cm), units::distance(10.0, units::cm), 1.0, 0.0);
+    s0.matchEndVelocity(1.0, 50.0, 1.0);
+    s1.initialize(units::pressure(1.0, units::atm), units::volume(500.0, units::cc), units::celcius(25.0));
+    s1.setGeometry(units::distance(10.0, units::cm), units::distance(10.0, units::cm), 1.0, 0.0);
+
+    const double n0 = s0.n(), p0 = s0.pressure(), ek0 = s0.kineticEnergy(), vx0 = s0.velocity_x(), vy0 = s0.velocity_y();
+    const double n1 = s1.n(), p1 = s1.pressure(), ek1 = s1.kineticEnergy(), vx1 = s1.velocity_x(), vy1 = s1.velocity_y();
+
+    GasSystem::FlowParameters params;
+    params.k_flow = 0.0;
+    params.dt = 1e-4;
+    params.direction_x = 1.0;
+    params.direction_y = 0.0;
+    params.crossSectionArea_0 = units::area(10.0, units::cm2);
+    params.crossSectionArea_1 = units::area(10.0, units::cm2);
+    params.system_0 = &s0;
+    params.system_1 = &s1;
+
+    EXPECT_DOUBLE_EQ(GasSystem::flow(params), 0.0);
+    EXPECT_DOUBLE_EQ(s0.n(), n0);
+    EXPECT_DOUBLE_EQ(s0.pressure(), p0);
+    EXPECT_DOUBLE_EQ(s0.kineticEnergy(), ek0);
+    EXPECT_DOUBLE_EQ(s0.velocity_x(), vx0);
+    EXPECT_DOUBLE_EQ(s0.velocity_y(), vy0);
+    EXPECT_DOUBLE_EQ(s1.n(), n1);
+    EXPECT_DOUBLE_EQ(s1.pressure(), p1);
+    EXPECT_DOUBLE_EQ(s1.kineticEnergy(), ek1);
+    EXPECT_DOUBLE_EQ(s1.velocity_x(), vx1);
+    EXPECT_DOUBLE_EQ(s1.velocity_y(), vy1);
+
+    // Environment overload with k_flow == 0
+    EXPECT_DOUBLE_EQ(s0.flow(0.0, 1e-4, units::pressure(1.0, units::atm), units::celcius(25.0)), 0.0);
+    EXPECT_DOUBLE_EQ(s0.n(), n0);
+    EXPECT_DOUBLE_EQ(s0.pressure(), p0);
+    EXPECT_DOUBLE_EQ(s0.kineticEnergy(), ek0);
+    EXPECT_DOUBLE_EQ(s0.velocity_x(), vx0);
+
+    // Empty systems with nonzero cross-section areas must not produce NaN when k_flow == 0
+    GasSystem empty0, empty1;
+    empty0.initialize(0.0, units::volume(100.0, units::cc), units::celcius(25.0));
+    empty1.initialize(0.0, units::volume(100.0, units::cc), units::celcius(25.0));
+    params.system_0 = &empty0;
+    params.system_1 = &empty1;
+    params.crossSectionArea_0 = 1e-3;
+    params.crossSectionArea_1 = 1e-3;
+
+    EXPECT_DOUBLE_EQ(GasSystem::flow(params), 0.0);
+    EXPECT_DOUBLE_EQ(empty0.flow(0.0, 1e-4, units::pressure(1.0, units::atm), units::celcius(25.0)), 0.0);
+
+    // An empty system reports no velocity, whatever its momentum: only gas added later shows a NaN
+    for (GasSystem *system : { &empty0, &empty1 }) {
+        system->gainN(1.0, 1000.0);
+        EXPECT_DOUBLE_EQ(system->n(), 1.0);
+        EXPECT_DOUBLE_EQ(system->kineticEnergy(), 1000.0);
+        EXPECT_DOUBLE_EQ(system->velocity_x(), 0.0);
+        EXPECT_DOUBLE_EQ(system->velocity_y(), 0.0);
+    }
+}
+
+TEST(GasSystemTests, SpeedOfSoundSquaredMatchesC) {
+    GasSystem air;
+    air.initialize(units::pressure(1.0, units::atm), units::volume(500.0, units::cc), units::celcius(25.0));
+    const double expectedAir = 1.4 * constants::R * units::celcius(25.0) / units::AirMolecularMass;
+    EXPECT_NEAR(air.c_squared(), expectedAir, 1e-6 * expectedAir);
+    EXPECT_NEAR(std::sqrt(air.c_squared()), air.c(), 1e-9);
+
+    GasSystem monatomic;
+    monatomic.initialize(
+        units::pressure(2.0, units::atm),
+        units::volume(200.0, units::cc),
+        units::celcius(600.0),
+        {},
+        3);
+    const double expectedMono = (5.0 / 3.0) * constants::R * units::celcius(600.0) / units::AirMolecularMass;
+    EXPECT_NEAR(monatomic.c_squared(), expectedMono, 1e-6 * expectedMono);
+    EXPECT_NEAR(std::sqrt(monatomic.c_squared()), monatomic.c(), 1e-9);
+
+    GasSystem empty;
+    empty.initialize(0.0, units::volume(100.0, units::cc), units::celcius(25.0));
+    EXPECT_DOUBLE_EQ(empty.c_squared(), 0.0);
+    EXPECT_DOUBLE_EQ(empty.c(), 0.0);
+
+    GasSystem zeroVol;
+    zeroVol.initialize(units::pressure(1.0, units::atm), 0.0, units::celcius(25.0));
+    EXPECT_DOUBLE_EQ(zeroVol.c_squared(), 0.0);
+    EXPECT_DOUBLE_EQ(zeroVol.c(), 0.0);
+}
+
+TEST(GasSystemTests, DissipateExcessVelocityCapsSupersonicSpeedAndConservesEnergy) {
+    // Stationary gas is unchanged
+    GasSystem still;
+    still.initialize(units::pressure(1.0, units::atm), units::volume(500.0, units::cc), units::celcius(25.0));
+    const double stillEk = still.kineticEnergy();
+    still.dissipateExcessVelocity();
+    EXPECT_DOUBLE_EQ(still.velocity_x(), 0.0);
+    EXPECT_DOUBLE_EQ(still.kineticEnergy(), stillEk);
+
+    // Subsonic gas is unchanged
+    GasSystem subsonic;
+    subsonic.initialize(units::pressure(1.0, units::atm), units::volume(500.0, units::cc), units::celcius(25.0));
+    subsonic.setGeometry(units::distance(10.0, units::cm), units::distance(10.0, units::cm), 1.0, 0.0);
+    subsonic.matchEndVelocity(1e6, 0.5 * subsonic.c(), 1.0);
+    const double subVx = subsonic.velocity_x();
+    const double subEk = subsonic.kineticEnergy();
+    subsonic.dissipateExcessVelocity();
+    EXPECT_DOUBLE_EQ(subsonic.velocity_x(), subVx);
+    EXPECT_DOUBLE_EQ(subsonic.kineticEnergy(), subEk);
+
+    // Supersonic gas is capped at its pre-dissipation speed of sound and total energy is conserved
+    GasSystem supersonic;
+    supersonic.initialize(units::pressure(1.0, units::atm), units::volume(500.0, units::cc), units::celcius(25.0));
+    supersonic.setGeometry(units::distance(10.0, units::cm), units::distance(10.0, units::cm), 1.0, 0.0);
+    supersonic.matchEndVelocity(1e6, 1.5 * supersonic.c(), 1.0);
+    ASSERT_GT(supersonic.velocity_x(), supersonic.c());
+    ASSERT_GT(supersonic.kineticEnergy(), 0.0);
+
+    const double cBefore = supersonic.c();
+    const double totalEnergyBefore = supersonic.totalEnergy();
+    supersonic.dissipateExcessVelocity();
+
+    EXPECT_NEAR(supersonic.velocity_x(), cBefore, 1e-6 * cBefore);
+    EXPECT_NEAR(supersonic.totalEnergy(), totalEnergyBefore, 1e-6 * totalEnergyBefore);
+}
+
+TEST(GasSystemTests, FlowRateMatchesExactIsentropicFormula) {
+    const auto exactUnchoked = [](double k, double P0, double P1, double T0, double hcr) {
+        const double r = P1 / P0;
+        const double s = std::pow(r, 1.0 / hcr);
+        const double term = ((2.0 * hcr) / (hcr - 1.0)) * s * (s - r);
+        return k * P0 * std::sqrt(std::fmax(term, 0.0) / (constants::R * T0));
+    };
+
+    const double k = GasSystem::k_28inH2O(250.0);
+    const double P0 = units::pressure(2.0, units::atm);
+    const double T0 = units::celcius(600.0);
+    const double T1 = units::celcius(25.0);
+    const double hcr5 = GasSystem::heatCapacityRatio(5);
+    const double limit5 = GasSystem::chokedFlowLimit(5);
+    const double choked5 = GasSystem::chokedFlowRate(5);
+
+    // Unchoked sweep across [0.5283, 0.999999] for dof == 5
+    for (int i = 0; i <= 200; ++i) {
+        const double ratio = 0.5283 + (0.999 - 0.5283) * (i / 200.0);
+        const double P1 = P0 * ratio;
+        const double got = GasSystem::flowRate(k, P0, P1, T0, T1, hcr5, limit5, choked5);
+        const double expected = exactUnchoked(k, P0, P1, T0, hcr5);
+        EXPECT_NEAR(got, expected, 1e-6 * expected) << "ratio=" << ratio;
+    }
+    for (const double ratio : { 0.999, 0.9999, 0.999999 }) {
+        const double P1 = P0 * ratio;
+        const double got = GasSystem::flowRate(k, P0, P1, T0, T1, hcr5, limit5, choked5);
+        const double expected = exactUnchoked(k, P0, P1, T0, hcr5);
+        EXPECT_NEAR(got, expected, 1e-6 * expected) << "ratio=" << ratio;
+    }
+
+    // Equal pressures must produce exact zero flow
+    EXPECT_DOUBLE_EQ(GasSystem::flowRate(k, P0, P0, T0, T1, hcr5, limit5, choked5), 0.0);
+
+    // Reversed pressures negate the flow symmetrically
+    const double forward = GasSystem::flowRate(k, P0, 0.8 * P0, T0, T1, hcr5, limit5, choked5);
+    const double reverse = GasSystem::flowRate(k, 0.8 * P0, P0, T1, T0, hcr5, limit5, choked5);
+    EXPECT_DOUBLE_EQ(reverse, -forward);
+
+    // Choked flow matches analytical choked formula
+    const double chokedGot = GasSystem::flowRate(k, P0, 0.5 * P0, T0, T1, hcr5, limit5, choked5);
+    const double chokedExpected = k * P0 * choked5 / std::sqrt(constants::R * T0);
+    EXPECT_NEAR(chokedGot, chokedExpected, 1e-12 * chokedExpected);
+
+    // Non-default dof == 3 (hcr = 5/3) falls back to exact std::pow
+    const double hcr3 = GasSystem::heatCapacityRatio(3);
+    const double limit3 = GasSystem::chokedFlowLimit(3);
+    const double choked3 = GasSystem::chokedFlowRate(3);
+    for (const double ratio : { 0.7, 0.9 }) {
+        const double P1 = P0 * ratio;
+        const double got = GasSystem::flowRate(k, P0, P1, T0, T1, hcr3, limit3, choked3);
+        const double expected = exactUnchoked(k, P0, P1, T0, hcr3);
+        EXPECT_NEAR(got, expected, 1e-12 * expected) << "dof=3 ratio=" << ratio;
+    }
+
+    // Custom chokedFlowLimit < 0.528 with p_ratio < 0.528 falls back to exact std::pow
+    const double customGot = GasSystem::flowRate(k, P0, 0.4 * P0, T0, T1, hcr5, 0.3, choked5);
+    const double customExpected = exactUnchoked(k, P0, 0.4 * P0, T0, hcr5);
+    EXPECT_NEAR(customGot, customExpected, 1e-12 * customExpected);
+}

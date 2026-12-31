@@ -92,7 +92,6 @@ class GasSystem {
         inline static double chokedFlowLimit(int degreesOfFreedom);
         inline static double chokedFlowRate(int degreesOfFreedom);
 
-        inline double approximateDensity() const;
         inline int degreesOfFreedom() const { return m_degreesOfFreedom; }
         inline double n() const;
         inline double n(double V) const;
@@ -102,6 +101,7 @@ class GasSystem {
         inline double totalEnergy() const;
         inline double bulkKineticEnergy() const;
         inline double c() const;
+        inline double c_squared() const;
         inline double dynamicPressure(double dx, double dy) const;
         inline double mass() const;
         inline double pressure() const;
@@ -151,10 +151,6 @@ inline double GasSystem::chokedFlowRate(int degreesOfFreedom) {
     return flowRate;
 }
 
-inline double GasSystem::approximateDensity() const {
-    return (units::AirMolecularMass * n()) / volume();
-}
-
 inline double GasSystem::n() const {
     return m_state.n_mol;
 }
@@ -171,15 +167,14 @@ inline double GasSystem::kineticEnergy(double n) const {
     return (kineticEnergy() / this->n()) * n;
 }
 
+inline double GasSystem::c_squared() const {
+    if (n() == 0 || kineticEnergy() == 0 || volume() == 0) return 0;
+
+    return (kineticEnergy() * heatCapacityRatio()) / (0.5 * m_degreesOfFreedom * mass());
+}
+
 inline double GasSystem::c() const {
-    if (n() == 0 || kineticEnergy() == 0) return 0;
-
-    const double hcr = heatCapacityRatio();
-    const double staticPressure = pressure();
-    const double density = approximateDensity();
-    const double c = std::sqrt(staticPressure * hcr / density);
-
-    return c;
+    return std::sqrt(c_squared());
 }
 
 inline double GasSystem::totalEnergy() const {
@@ -215,9 +210,7 @@ inline double GasSystem::dynamicPressure(double dx, double dy) const {
 
     const double hcr = heatCapacityRatio();
     const double staticPressure = pressure();
-    const double density = approximateDensity();
-    const double c_squared = staticPressure * hcr / density;
-    const double machNumber_squared = v * v / c_squared;
+    const double machNumber_squared = v * v / c_squared();
 
     // Below is equivalent to:
     // staticPressure * pow(1 + ((hcr - 1) / 2) * machNumber * machNumber, hcr / (hcr - 1)) - 1)

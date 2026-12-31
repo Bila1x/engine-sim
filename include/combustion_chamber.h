@@ -104,6 +104,8 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_primaryToCollectorFlowRate;
         double m_cylinderCrossSectionSurfaceArea;
         double m_cylinderWidthApproximation;
+        double m_volume;
+        double m_cylinderSurfaceArea;
 
         double m_lastTimestepTotalExhaustFlow;
         double m_lastTimestepTotalIntakeFlow;
