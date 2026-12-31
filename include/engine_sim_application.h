@@ -3,6 +3,8 @@
 
 #include "geometry_generator.h"
 #include "simulator.h"
+#include "simulation_controls.h"
+#include "simulation_snapshot.h"
 #include "engine.h"
 #include "simulation_object.h"
 #include "ui_manager.h"
@@ -64,7 +66,7 @@ class EngineSimApplication {
         Shaders *getShaders() { return &m_shaders; }
         dbasic::TextRenderer *getTextRenderer() { return &m_textRenderer; }
 
-        void createObjects(Engine *engine);
+        void createObjects();
         void destroyObjects();
         dbasic::DeltaEngine *getEngine() { return &m_engine; }
 
@@ -89,7 +91,7 @@ class EngineSimApplication {
         int getScreenWidth() const { return m_screenWidth; }
         int getScreenHeight() const { return m_screenHeight; }
 
-        Simulator *getSimulator() { return m_simulator; }
+        const SimulationSnapshot &getSnapshot() const { return m_snapshots.latest(); }
         InfoCluster *getInfoCluster() { return m_infoCluster; }
         ApplicationSettings* getAppSettings() { return &m_applicationSettings; }
 
@@ -109,12 +111,16 @@ class EngineSimApplication {
         bool loadScript(const std::string &carScript);
         bool reloadScript(const std::string &carScript);
         void processCarListInput();
+        void processViewInput(float dt);
         void processEngineInput();
         void renderScene();
 
         void refreshUserInterface();
 
     protected:
+        SimulationControls m_controls;
+        bool m_reloadRequested = false;
+
         double m_speedSetting = 1.0;
         double m_targetSpeedSetting = 1.0;
 
@@ -126,7 +132,7 @@ class EngineSimApplication {
 
     protected:
         virtual void initialize();
-        virtual void process(float dt);
+        virtual void process();
         virtual void render();
         void silenceAudio(SampleOffset offset, SampleOffset samples);
 
@@ -169,8 +175,7 @@ class EngineSimApplication {
         Vehicle *m_vehicle;
         Transmission *m_transmission;
         Simulator *m_simulator;
-        double m_dynoSpeed;
-        double m_torque;
+        SnapshotPublisher m_snapshots;
 
         UiManager m_uiManager;
         EngineView *m_engineView;

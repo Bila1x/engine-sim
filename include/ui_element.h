@@ -9,6 +9,7 @@
 #include <vector>
 
 class EngineSimApplication;
+struct SimulationSnapshot;
 class UiElement {
     public:
         enum class Event {
@@ -72,6 +73,9 @@ class UiElement {
 
     protected:
         void signal(Event event);
+
+        // All an element may know about the simulation. Don't keep it: every frame has its own.
+        const SimulationSnapshot &getSnapshot() const;
 
         float pixelsToUnits(float length) const;
         Point pixelsToUnits(const Point &p) const;

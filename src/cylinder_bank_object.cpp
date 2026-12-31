@@ -3,8 +3,7 @@
 #include "../include/engine_sim_application.h"
 
 CylinderBankObject::CylinderBankObject() {
-    m_bank = nullptr;
-    m_head = nullptr;
+    m_bank = 0;
 }
 
 CylinderBankObject::~CylinderBankObject() {
@@ -12,26 +11,24 @@ CylinderBankObject::~CylinderBankObject() {
 }
 
 void CylinderBankObject::generateGeometry() {
-    const double s = m_bank->getBore() / 2.0;
-    const double boreSurfaceArea =
-        constants::pi * m_bank->getBore() * m_bank->getBore() / 4.0;
-    const double chamberHeight = m_head->getCombustionChamberVolume() / boreSurfaceArea;
+    const CylinderBank &bank = getEngineDescription().banks[m_bank].geometry;
+    const double chamberHeight = getEngineDescription().banks[m_bank].chamberHeight;
 
     GeometryGenerator *gen = m_app->getGeometryGenerator();
 
-    const float displayDepth = 1.0f - static_cast<float>(m_bank->getDisplayDepth());
-    const float lineWidth = (float)(m_bank->getBore() * 0.1);
+    const float displayDepth = 1.0f - static_cast<float>(bank.getDisplayDepth());
+    const float lineWidth = (float)(bank.getBore() * 0.1);
     const float margin = lineWidth * 0.25f;
-    const float dx = -(float)(m_bank->getDy() * (margin + m_bank->getBore() / 2 + lineWidth / 2));
-    const float dy = (float)(m_bank->getDx() * (margin + m_bank->getBore() / 2 + lineWidth / 2));
+    const float dx = -(float)(bank.getDy() * (margin + bank.getBore() / 2 + lineWidth / 2));
+    const float dy = (float)(bank.getDx() * (margin + bank.getBore() / 2 + lineWidth / 2));
     const float top_x =
-        (float)(m_bank->getX() + m_bank->getDx() * (m_bank->getDeckHeight() + chamberHeight));
+        (float)(bank.getX() + bank.getDx() * (bank.getDeckHeight() + chamberHeight));
     const float top_y =
-        (float)(m_bank->getY() + m_bank->getDy() * (m_bank->getDeckHeight() + chamberHeight));
+        (float)(bank.getY() + bank.getDy() * (bank.getDeckHeight() + chamberHeight));
     const float bottom_x =
-        (float)(m_bank->getX() + m_bank->getDx() * (displayDepth * m_bank->getDeckHeight()));
+        (float)(bank.getX() + bank.getDx() * (displayDepth * bank.getDeckHeight()));
     const float bottom_y =
-        (float)(m_bank->getY() + m_bank->getDy() * (displayDepth * m_bank->getDeckHeight()));
+        (float)(bank.getY() + bank.getDy() * (displayDepth * bank.getDeckHeight()));
 
     GeometryGenerator::Line2dParameters params;
     params.lineWidth = lineWidth;

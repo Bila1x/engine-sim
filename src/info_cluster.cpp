@@ -6,7 +6,6 @@
 #include <iomanip>
 
 InfoCluster::InfoCluster() {
-    m_engine = nullptr;
     m_logMessage = "Started";
 }
 
@@ -73,27 +72,22 @@ void InfoCluster::render() {
     const float infoPad = std::fmin(10.0f, engineInfoBounds.height() * 0.18f);
     const Bounds engineInfoInner = engineInfoBounds.inset(infoPad);
     const float infoTargetHeight = std::fmin(24.0f, engineInfoInner.height());
-    const std::string engineName = (m_engine != nullptr) ? m_engine->getName() : "<NO ENGINE>";
+    const EngineDescription &engine = *getSnapshot().engine;
 
     std::stringstream ss;
-    if (m_engine != nullptr) {
-        ss << std::fixed;
+    ss << std::fixed;
 
-        if (m_engine->getDisplacement() < units::volume(1.0, units::L)) {
-            ss << std::setprecision(0) << units::convert(m_engine->getDisplacement(), units::cc) << " cc -- ";
-        }
-        else {
-            ss << std::setprecision(1) << units::convert(m_engine->getDisplacement(), units::L) << " L -- ";
-        }
-
-        ss << std::setprecision(0) << units::convert(m_engine->getDisplacement(), units::cubic_inches) << " CI";
+    if (engine.displacement < units::volume(1.0, units::L)) {
+        ss << std::setprecision(0) << units::convert(engine.displacement, units::cc) << " cc -- ";
     }
     else {
-        ss << "N/A";
+        ss << std::setprecision(1) << units::convert(engine.displacement, units::L) << " L -- ";
     }
 
+    ss << std::setprecision(0) << units::convert(engine.displacement, units::cubic_inches) << " CI";
+
     const ui_text::FittedPair engineRow = fitTextPair(
-        engineName,
+        engine.name,
         ss.str(),
         engineInfoInner,
         infoTargetHeight,

@@ -5,7 +5,7 @@
 #include "../include/ui_utilities.h"
 
 ConnectingRodObject::ConnectingRodObject() {
-    m_connectingRod = nullptr;
+    m_cylinder = 0;
 }
 
 ConnectingRodObject::~ConnectingRodObject() {
@@ -14,39 +14,36 @@ ConnectingRodObject::~ConnectingRodObject() {
 
 void ConnectingRodObject::generateGeometry() {
     GeometryGenerator *gen = m_app->getGeometryGenerator();
-    const int rodJournalCount = m_connectingRod->getRodJournalCount();
+    const EngineDescription::Cylinder &rod = getEngineDescription().cylinders[m_cylinder];
 
     GeometryGenerator::Line2dParameters params;
     params.x0 = params.x1 = 0;
-    params.y0 = (float)(m_connectingRod->getBigEndLocal() + m_connectingRod->getCrankshaft()->getThrow() * 0.6);
-    params.y1 = (float)m_connectingRod->getLittleEndLocal();
-    params.lineWidth = (float)(m_connectingRod->getCrankshaft()->getThrow() * 0.5);
+    params.y0 = (float)(rod.bigEndLocal + rod.crankThrow * 0.6);
+    params.y1 = (float)rod.littleEndLocal;
+    params.lineWidth = (float)(rod.crankThrow * 0.5);
 
     gen->startShape();
     gen->generateLine2d(params);
 
-    if (rodJournalCount > 0) {
+    if (!rod.rodJournals.empty()) {
         GeometryGenerator::Circle2dParameters circleParams;
-        circleParams.radius = static_cast<float>(m_connectingRod->getSlaveThrow()) * 1.5f;
+        circleParams.radius = static_cast<float>(rod.slaveThrow) * 1.5f;
         circleParams.center_x = 0.0f;
-        circleParams.center_y = static_cast<float>(m_connectingRod->getBigEndLocal());
+        circleParams.center_y = static_cast<float>(rod.bigEndLocal);
 
         gen->generateCircle2d(circleParams);
     }
 
     gen->endShape(&m_connectingRodBody);
 
-    if (rodJournalCount > 0) {
+    if (!rod.rodJournals.empty()) {
         gen->startShape();
 
         GeometryGenerator::Circle2dParameters circleParams;
-        circleParams.radius = static_cast<float>(m_connectingRod->getCrankshaft()->getThrow()) * 0.2f;
-        for (int i = 0; i < rodJournalCount; ++i) {
-            double x, y;
-            m_connectingRod->getRodJournalPositionLocal(i, &x, &y);
-
-            circleParams.center_x = static_cast<float>(x);
-            circleParams.center_y = static_cast<float>(y);
+        circleParams.radius = static_cast<float>(rod.crankThrow) * 0.2f;
+        for (const EngineDescription::Position &journal : rod.rodJournals) {
+            circleParams.center_x = static_cast<float>(journal.x);
+            circleParams.center_y = static_cast<float>(journal.y);
 
             gen->generateCircle2d(circleParams);
         }
@@ -56,10 +53,11 @@ void ConnectingRodObject::generateGeometry() {
 }
 
 void ConnectingRodObject::render(const ViewParameters *view) {
-    if (m_connectingRod->getRodJournalCount() > 0 && view->Sublayer != 1) return;
-    else if (m_connectingRod->getRodJournalCount() == 0 && view->Sublayer != 0) return;
+    const EngineDescription::Cylinder &rod = getEngineDescription().cylinders[m_cylinder];
+    const SimulationSnapshot::Body &body = getSnapshot().cylinders[m_cylinder].connectingRod;
+    if (view->Sublayer != (rod.rodJournals.empty() ? 0 : 1)) return;
 
-    const int layer = m_connectingRod->getLayer();
+    const int layer = rod.layer;
     if (layer > view->Layer1 || layer < view->Layer0) return;
 
     const ysVector grey0 = mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.9333f);
@@ -67,17 +65,17 @@ void ConnectingRodObject::render(const ViewParameters *view) {
     const ysVector grey2 = mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.05f);
 
     ysVector color =
-        (m_connectingRod->getPiston()->getCylinderBank()->getIndex() % 2 == 0)
+        (rod.bank % 2 == 0)
         ? grey0
         : grey1;
     color = tintByLayer(color, layer - view->Layer0);
 
     resetShader();
     setTransform(
-        &m_connectingRod->m_body,
-        (float)m_connectingRod->getCrankshaft()->getThrow(),
+        body,
+        (float)rod.crankThrow,
         0.0f,
-        (float)m_connectingRod->getBigEndLocal());
+        (float)rod.bigEndLocal);
 
     m_app->getShaders()->SetBaseColor(color);
     m_app->getEngine()->DrawModel(
@@ -86,10 +84,10 @@ void ConnectingRodObject::render(const ViewParameters *view) {
         0x32 - layer);
 
     m_app->getShaders()->SetBaseColor(color);
-    setTransform(&m_connectingRod->m_body);
+    setTransform(body);
     m_app->drawGenerated(m_connectingRodBody, 0x32 - layer);
 
-    if (m_connectingRod->getRodJournalCount() > 0) {
+    if (!rod.rodJournals.empty()) {
         const ysVector shadow =
             tintByLayer(grey2, layer - view->Layer0);
 

@@ -10,9 +10,6 @@
 #include <sstream>
 
 RightGaugeCluster::RightGaugeCluster() {
-    m_engine = nullptr;
-    m_simulator = nullptr;
-
     m_afrCluster = nullptr;
     m_tachometer = nullptr;
     m_speedometer = nullptr;
@@ -44,7 +41,6 @@ void RightGaugeCluster::initialize(EngineSimApplication *app) {
 
     m_speedUnits = app->getAppSettings()->speedUnits;
     m_pressureUnits = app->getAppSettings()->pressureUnits;
-    m_combusionChamberStatus->m_engine = m_engine;
 
     constexpr float shortenAngle = (float)units::angle(1.0, units::deg);
 
@@ -164,16 +160,6 @@ void RightGaugeCluster::destroy() {
     UiElement::destroy();
 }
 
-void RightGaugeCluster::update(float dt) {
-    m_combusionChamberStatus->m_engine = m_engine;
-    m_throttleDisplay->m_engine = m_engine;
-    m_afrCluster->m_engine = m_engine;
-    m_fuelCluster->m_engine = m_engine;
-    m_fuelCluster->m_simulator = m_simulator;
-
-    UiElement::update(dt);
-}
-
 void RightGaugeCluster::render() {
     drawFrame(m_bounds, 1.0, m_app->getForegroundColor(), m_app->getBackgroundColor());
 
@@ -186,25 +172,22 @@ void RightGaugeCluster::render() {
     UiElement::render();
 }
 
-void RightGaugeCluster::setEngine(Engine *engine) {
-    m_engine = engine;
-}
-
 void RightGaugeCluster::renderTachSpeedCluster(const Bounds &bounds) {
     const Bounds left = bounds.horizontalSplit(0.0f, 0.5f);
     const Bounds right = bounds.horizontalSplit(0.5f, 1.0f);
 
     const Bounds tach = left.verticalSplit(0.5f, 1.0f);
     m_tachometer->m_bounds = tach;
-    m_tachometer->m_gauge->m_value = (float)std::abs(getRpm());
+    m_tachometer->m_gauge->m_value = (float)getSnapshot().rpm;
 
     constexpr float shortenAngle = (float)units::angle(1.0, units::deg);
+    const double redlineSpeed = getSnapshot().engine->redline;
     const float maxRpm =
-        (float)std::ceil(units::toRpm(getRedline() * 1.25) / 1000.0) * 1000.0f;
+        (float)std::ceil(units::toRpm(redlineSpeed * 1.25) / 1000.0) * 1000.0f;
     const float redline =
-        (float)std::ceil(units::toRpm(getRedline()) / 500.0) * 500.0f;
+        (float)std::ceil(units::toRpm(redlineSpeed) / 500.0) * 500.0f;
     const float redlineWarning =
-        (float)std::floor(units::toRpm(getRedline() * 0.9) / 500.0) * 500.0f;
+        (float)std::floor(units::toRpm(redlineSpeed * 0.9) / 500.0) * 500.0f;
     m_tachometer->m_gauge->m_max = (int)maxRpm;
     m_tachometer->m_gauge->setBandCount(3);
     m_tachometer->m_gauge->setBand(
@@ -218,8 +201,8 @@ void RightGaugeCluster::renderTachSpeedCluster(const Bounds &bounds) {
     m_speedometer->m_bounds = speed;
 
     m_speedometer->m_gauge->m_value = (m_speedUnits == "mph") 
-        ? (float)units::convert(std::abs(getSpeed()), units::mile / units::hour) 
-        : (float)units::convert(std::abs(getSpeed()), units::km / units::hour);
+        ? (float)units::convert(getSnapshot().vehicleSpeed, units::mile / units::hour)
+        : (float)units::convert(getSnapshot().vehicleSpeed, units::km / units::hour);
 
 
     m_combusionChamberStatus->m_bounds = right;
@@ -256,15 +239,11 @@ void RightGaugeCluster::renderFuelAirCluster(const Bounds &bounds) {
             : static_cast<float>(vacuumReading);
     }
 
-    const double rpm = std::fmax(getRpm(), 0.0);
-    const double theoreticalAirPerRevolution = (m_engine == nullptr)
-        ? 0.0
-        : 0.5 * (ambientPressure * m_engine->getDisplacement())
+    const double theoreticalAirPerRevolution =
+        0.5 * (ambientPressure * getSnapshot().engine->displacement)
             / (constants::R * ambientTemperature);
-    const double theoreticalAirPerSecond = theoreticalAirPerRevolution * rpm / 60.0;
-    const double actualAirPerSecond = (m_engine == nullptr)
-        ? 0.0
-        : m_engine->getIntakeFlowRate();
+    const double theoreticalAirPerSecond = theoreticalAirPerRevolution * getSnapshot().rpm / 60.0;
+    const double actualAirPerSecond = getSnapshot().intakeFlowRate;
     const double volumetricEfficiency = (std::abs(theoreticalAirPerSecond) < 1E-3)
         ? 0.0
         : (actualAirPerSecond / theoreticalAirPerSecond);
@@ -280,48 +259,26 @@ void RightGaugeCluster::renderFuelAirCluster(const Bounds &bounds) {
 }
 
 double RightGaugeCluster::getManifoldPressureWithUnits(double ambientPressure) {
+    const double manifoldPressure = getSnapshot().manifoldPressure;
+
     if (m_pressureUnits == "inHg") {
-        return units::convert(std::fmin(getManifoldPressure() - ambientPressure, 0.0), units::inHg);
+        return units::convert(std::fmin(manifoldPressure - ambientPressure, 0.0), units::inHg);
     }
     else if (m_pressureUnits == "kPa") {
-        return units::convert(getManifoldPressure(), units::kPa);
+        return units::convert(manifoldPressure, units::kPa);
     }
     else if (m_pressureUnits == "mbar") {
-        return units::convert(getManifoldPressure(), units::mbar);
+        return units::convert(manifoldPressure, units::mbar);
     }
     else if (m_pressureUnits == "bar") {
-        return units::convert(getManifoldPressure(), units::bar);
+        return units::convert(manifoldPressure, units::bar);
     }
     else if (m_pressureUnits == "psi") {
-        return units::convert(std::fmin(getManifoldPressure() - ambientPressure, 0.0), units::psi);
+        return units::convert(std::fmin(manifoldPressure - ambientPressure, 0.0), units::psi);
     }
     else {
-        return units::convert(std::fmin(getManifoldPressure() - ambientPressure, 0.0), units::inHg);
+        return units::convert(std::fmin(manifoldPressure - ambientPressure, 0.0), units::inHg);
     }
-}
-
-double RightGaugeCluster::getRpm() const {
-    return (m_engine != nullptr)
-        ? m_engine->getRpm()
-        : 0;
-}
-
-double RightGaugeCluster::getRedline() const {
-    return (m_engine != nullptr)
-        ? m_engine->getRedline()
-        : 0;
-}
-
-double RightGaugeCluster::getSpeed() const {
-    return (m_simulator->getVehicle() != nullptr)
-        ? m_simulator->getVehicle()->getSpeed()
-        : 0;
-}
-
-double RightGaugeCluster::getManifoldPressure() const {
-    return (m_engine != nullptr)
-        ? m_engine->getManifoldPressure()
-        : units::pressure(1.0, units::atm);
 }
 
 void RightGaugeCluster::setUnits() {

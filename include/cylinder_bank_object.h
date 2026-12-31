@@ -4,8 +4,6 @@
 #include "simulation_object.h"
 
 #include "geometry_generator.h"
-#include "cylinder_bank.h"
-#include "cylinder_head.h"
 
 class CylinderBankObject : public SimulationObject {
     public:
@@ -17,8 +15,7 @@ class CylinderBankObject : public SimulationObject {
         virtual void process(float dt);
         virtual void destroy();
 
-        CylinderBank *m_bank;
-        CylinderHead *m_head;
+        int m_bank;
         GeometryGenerator::GeometryIndices m_walls;
 };
 

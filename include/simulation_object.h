@@ -1,11 +1,10 @@
 #ifndef ATG_ENGINE_SIM_SIMULATION_OBJECT_H
 #define ATG_ENGINE_SIM_SIMULATION_OBJECT_H
 
-#include "scs.h"
+#include "simulation_snapshot.h"
+
 #include "delta.h"
 
-class Piston;
-class CylinderBank;
 class EngineSimApplication;
 class SimulationObject {
     public:
@@ -25,12 +24,13 @@ class SimulationObject {
         virtual void process(float dt);
         virtual void destroy();
 
-        Piston *getForemostPiston(CylinderBank *bank, int layer);
-
     protected:
+        const SimulationSnapshot &getSnapshot() const;
+        const EngineDescription &getEngineDescription() const;
+
         void resetShader();
         void setTransform(
-            atg_scs::RigidBody *rigidBody,
+            const SimulationSnapshot::Body &body,
             float scale = 1.0f,
             float lx = 0.0f,
             float ly = 0.0f,

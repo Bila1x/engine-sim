@@ -3,13 +3,11 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
 #include "gauge.h"
 #include "cylinder_temperature_gauge.h"
 #include "cylinder_pressure_gauge.h"
 #include "labeled_gauge.h"
 #include "throttle_display.h"
-#include "simulator.h"
 
 class MixerCluster : public UiElement {
     public:
@@ -21,11 +19,6 @@ class MixerCluster : public UiElement {
 
         virtual void update(float dt);
         virtual void render();
-
-        void setSimulator(Simulator *simulator) { m_simulator = simulator; }
-
-    protected:
-        Simulator *m_simulator;
 
     protected:
         LabeledGauge

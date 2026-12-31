@@ -3,7 +3,6 @@
 
 #include "ui_element.h"
 
-#include "simulator.h"
 #include "labeled_gauge.h"
 
 class LoadSimulationCluster : public UiElement {
@@ -18,17 +17,11 @@ class LoadSimulationCluster : public UiElement {
         virtual void render();
         void setUnits();
 
-        void setSimulator(Simulator *simulator) { m_simulator = simulator; }
-
-    private:
-        Transmission *getTransmission() const { return m_simulator->getTransmission(); }
-
     protected:
         void drawCurrentGear(const Bounds &bounds);
         void drawClutchPressureGauge(const Bounds &bounds);
         void drawSystemStatus(const Bounds &bounds);
         void updateHpAndTorque(float dt);
-        bool isIgnitionOn() const;
 
         float m_systemStatusLights[4];
         LabeledGauge *m_dynoSpeedGauge;
@@ -46,8 +39,6 @@ class LoadSimulationCluster : public UiElement {
         
         std::string m_powerUnits;
         std::string m_torqueUnits;
-
-        Simulator *m_simulator;
 };
 
 #endif /* ATG_ENGINE_SIM_LOAD_SIMULATION_CLUSTER_H */

@@ -3,7 +3,6 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
 #include "geometry_generator.h"
 
 class ThrottleDisplay : public UiElement {
@@ -16,8 +15,6 @@ class ThrottleDisplay : public UiElement {
 
         virtual void update(float dt);
         virtual void render();
-
-        Engine *m_engine;
 
     protected:
         void renderThrottle(const Bounds &bounds);

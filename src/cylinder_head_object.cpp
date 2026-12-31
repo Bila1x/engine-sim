@@ -1,12 +1,9 @@
 #include "../include/cylinder_head_object.h"
 
-#include "../include/cylinder_bank.h"
 #include "../include/engine_sim_application.h"
-#include "../include/constants.h"
 
 CylinderHeadObject::CylinderHeadObject() {
-    m_head = nullptr;
-    m_engine = nullptr;
+    m_bank = 0;
 }
 
 CylinderHeadObject::~CylinderHeadObject() {
@@ -22,18 +19,18 @@ void CylinderHeadObject::render(const ViewParameters *view) {
 
     resetShader();
 
-    CylinderBank *bank = m_head->getCylinderBank();
-    const double s = (float)bank->getBore() / 2.0f;
-    const double boreSurfaceArea =
-        constants::pi * bank->getBore() * bank->getBore() / 4.0;
-    const double chamberHeight = m_head->getCombustionChamberVolume() / boreSurfaceArea;
+    const EngineDescription::Bank &bank = getEngineDescription().banks[m_bank];
+    const double s = (float)bank.geometry.getBore() / 2.0f;
 
-    Piston *frontmostPiston = getForemostPiston(bank, view->Layer0);
-    if (frontmostPiston == nullptr) return;
+    const int foremostCylinder = getEngineDescription().foremostCylinder(m_bank, view->Layer0);
+    if (foremostCylinder == -1) return;
 
-    const double theta = bank->getAngle();
+    const SimulationSnapshot::Head &head = getSnapshot().heads[m_bank];
+    const SimulationSnapshot::Cylinder &cylinder = getSnapshot().cylinders[foremostCylinder];
+
+    const double theta = bank.geometry.getAngle();
     double x, y;
-    bank->getPositionAboveDeck(chamberHeight, &x, &y);
+    bank.geometry.getPositionAboveDeck(bank.chamberHeight, &x, &y);
 
     const ysMatrix scale = ysMath::ScaleTransform(ysMath::LoadScalar((float)s));
     const ysMatrix rotation = ysMath::RotationTransform(
@@ -129,13 +126,13 @@ void CylinderHeadObject::render(const ViewParameters *view) {
     m_app->getShaders()->SetBaseColor(m_app->getBackgroundColor());
     m_app->drawGenerated(valveShadow, 0x1);
 
-    const double intakeValvePosition = (m_head->getFlipDisplay())
+    const double intakeValvePosition = bank.flipDisplay
         ? 0.5f
         : -0.5f;
 
-    const int layer = frontmostPiston->getCylinderIndex();
+    const int lobe = getEngineDescription().cylinders[foremostCylinder].indexInBank;
 
-    const float intakeLift = (float)m_head->intakeValveLift(layer);
+    const float intakeLift = (float)cylinder.intakeValveLift;
     const ysMatrix T_intakeValve = ysMath::MatMult(
             T_head,
             ysMath::TranslationTransform(
@@ -158,7 +155,7 @@ void CylinderHeadObject::render(const ViewParameters *view) {
     m_app->getShaders()->SetBaseColor(m_app->getBackgroundColor());
     m_app->drawGenerated(valveRollerPin, 0x33);
 
-    const double exhaustLift = (float)m_head->exhaustValveLift(layer);
+    const double exhaustLift = (float)cylinder.exhaustValveLift;
     const ysMatrix T_exhaustValve = ysMath::MatMult(
         T_head,
         ysMath::TranslationTransform(
@@ -181,8 +178,8 @@ void CylinderHeadObject::render(const ViewParameters *view) {
     m_app->getShaders()->SetBaseColor(m_app->getBackgroundColor());
     m_app->drawGenerated(valveRollerPin, 0x33);
 
-    Camshaft *intakeCam = m_head->getIntakeCamshaft();
-    Camshaft *exhaustCam = m_head->getExhaustCamshaft();
+    const CamDescription &intakeCam = *head.intakeCam;
+    const CamDescription &exhaustCam = *head.exhaustCam;
     GeometryGenerator::GeometryIndices intake, intakeShadow, exhaust;
     generateCamshaft(intakeCam, 0.0, rollerRadius, &intake);
     generateCamshaft(intakeCam, m_app->pixelsToUnits(5.0) / 2, rollerRadius, &intakeShadow);
@@ -192,7 +189,7 @@ void CylinderHeadObject::render(const ViewParameters *view) {
         T_headObject,
         ysMath::TranslationTransform(ysMath::LoadVector(
             (float)(-intakeValvePosition * s),
-            m_app->pixelsToUnits(5.0f) / 2 + (float)(1.99 * s + exhaustCam->getBaseRadius() + rollerRadius),
+            m_app->pixelsToUnits(5.0f) / 2 + (float)(1.99 * s + exhaustCam.baseRadius + rollerRadius),
             0.0f,
             0.0f)));
     T_exhaustCam = ysMath::MatMult(
@@ -200,8 +197,8 @@ void CylinderHeadObject::render(const ViewParameters *view) {
         ysMath::RotationTransform(
             ysMath::Constants::ZAxis,
             (float)(
-                exhaustCam->getAngle()
-                + exhaustCam->getLobeCenterline(layer))));
+                head.exhaustCamAngle
+                + exhaustCam.lobeCenterlines[lobe])));
 
     m_app->getShaders()->SetObjectTransform(T_exhaustCam);
     m_app->getShaders()->SetBaseColor(m_app->getYellow());
@@ -213,7 +210,7 @@ void CylinderHeadObject::render(const ViewParameters *view) {
         T_headObject,
         ysMath::TranslationTransform(ysMath::LoadVector(
             (float)(intakeValvePosition * s),
-            rollerRadius + m_app->pixelsToUnits(5.0f) / 2 + (float)(1.99 * s + intakeCam->getBaseRadius()),
+            rollerRadius + m_app->pixelsToUnits(5.0f) / 2 + (float)(1.99 * s + intakeCam.baseRadius),
             0.0f,
             0.0f)));
     T_intakeCam = ysMath::MatMult(
@@ -221,8 +218,8 @@ void CylinderHeadObject::render(const ViewParameters *view) {
         ysMath::RotationTransform(
             ysMath::Constants::ZAxis,
             (float)(
-                intakeCam->getAngle()
-                + intakeCam->getLobeCenterline(layer))));
+                head.intakeCamAngle
+                + intakeCam.lobeCenterlines[lobe])));
 
     m_app->getShaders()->SetObjectTransform(T_intakeCam);
     m_app->getShaders()->SetBaseColor(m_app->getBackgroundColor());
@@ -244,17 +241,17 @@ void CylinderHeadObject::destroy() {
 }
 
 void CylinderHeadObject::generateCamshaft(
-    Camshaft *camshaft,
+    const CamDescription &cam,
     double padding,
     double rollerRadius,
     GeometryGenerator::GeometryIndices *indices)
 {
     GeometryGenerator::Cam2dParameters params;
-    params.baseRadius = (float)(camshaft->getBaseRadius() + padding);
+    params.baseRadius = (float)(cam.baseRadius + padding);
     params.center_x = 0.0f;
     params.center_y = 0.0f;
     params.rollerRadius = (float)rollerRadius;
-    params.lift = camshaft->getLobeProfile();
+    params.lift = &cam.lobeProfile;
     params.maxEdgeLength = (float)units::distance(50, units::thou);
 
     m_app->getGeometryGenerator()->startShape();

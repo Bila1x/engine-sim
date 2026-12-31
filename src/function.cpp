@@ -39,6 +39,18 @@ void Function::initialize(int size, double filterRadius, GaussianFilter *filter)
         : DefaultGaussianFilter;
 }
 
+void Function::initialize(const Function &other) {
+    initialize(other.m_size, other.m_filterRadius, other.m_gaussianFilter);
+    memcpy(m_x, other.m_x, sizeof(double) * other.m_size);
+    memcpy(m_y, other.m_y, sizeof(double) * other.m_size);
+
+    m_size = other.m_size;
+    m_yMin = other.m_yMin;
+    m_yMax = other.m_yMax;
+    m_inputScale = other.m_inputScale;
+    m_outputScale = other.m_outputScale;
+}
+
 void Function::resize(int newCapacity) {
     double *new_x = new double[newCapacity];
     double *new_y = new double[newCapacity];

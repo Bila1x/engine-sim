@@ -6,7 +6,7 @@
 #include "../include/ui_utilities.h"
 
 ThrottleDisplay::ThrottleDisplay() {
-    m_engine = nullptr;
+    /* void */
 }
 
 ThrottleDisplay::~ThrottleDisplay() {
@@ -97,9 +97,7 @@ void ThrottleDisplay::renderThrottle(const Bounds &bounds) {
     gen->generateCircle2d(circleParams);
 
     // Draw throttle plate
-    const float throttleAngle = (m_engine == nullptr)
-        ? 0.0f
-        : static_cast<float>(m_engine->getThrottlePlateAngle());
+    const float throttleAngle = static_cast<float>(getSnapshot().throttlePlateAngle);
     const float cos_theta = std::cos(throttleAngle);
     const float sin_theta = std::sin(throttleAngle);
 
@@ -154,9 +152,7 @@ void ThrottleDisplay::renderSpeedControl(const Bounds &bounds) {
     const Point lm = b.getPosition(Bounds::lm);
     const Point rm = b.getPosition(Bounds::rm);
 
-    const float s = (m_engine != nullptr)
-        ? static_cast<float>(m_engine->getSpeedControl())
-        : 0;
+    const float s = static_cast<float>(getSnapshot().speedControl);
     const Bounds bar = Bounds(b.width(), 2.0f, lm, Bounds::lm);
     const Bounds speedControlBar = Bounds(b.width() * s, 2.0f, lm, Bounds::lm);
 

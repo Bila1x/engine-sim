@@ -33,6 +33,8 @@ Allow 10 minutes for the very first run; after that `dyno` takes ~15 s and a ful
 - Work is done when `./sim test` shows no new failures and, for every car touched,
   `./sim record --listener both` reports no problems with the stock scenarios and with those
   in the car's own `scenarios/` folder, if it has one.
+- Before running any benchmark, stop and ask the user to get ready, so they can close other
+  applications. Wait for their go-ahead every time.
 - Checks run locally, not on GitHub. Before opening a PR, run the ones above on the final commit
   and list them with their results under "Checks run locally" in its description.
 - Keep core changes valid for MSVC too. The Windows app can't be built here, so tell the

@@ -3,7 +3,6 @@
 
 #include "simulation_object.h"
 
-#include "piston.h"
 #include "geometry_generator.h"
 
 class PistonObject : public SimulationObject {
@@ -16,7 +15,7 @@ class PistonObject : public SimulationObject {
         virtual void process(float dt);
         virtual void destroy();
 
-        Piston *m_piston;
+        int m_cylinder;
 
     protected:
         GeometryGenerator::GeometryIndices

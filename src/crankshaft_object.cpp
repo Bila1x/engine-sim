@@ -1,11 +1,10 @@
 #include "../include/crankshaft_object.h"
 
-#include "../include/cylinder_bank.h"
 #include "../include/engine_sim_application.h"
 #include "../include/ui_utilities.h"
 
 CrankshaftObject::CrankshaftObject() {
-    m_crankshaft = nullptr;
+    m_crankshaft = 0;
 }
 
 CrankshaftObject::~CrankshaftObject() {
@@ -23,7 +22,9 @@ void CrankshaftObject::render(const ViewParameters *view) {
     const ysVector grey1 = mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.6f);
     const ysVector grey2 = mix(m_app->getBackgroundColor(), m_app->getForegroundColor(), 0.2f);
 
-    const int journalCount = m_crankshaft->getRodJournalCount();
+    const EngineDescription::Crankshaft &crankshaft = getEngineDescription().crankshafts[m_crankshaft];
+    const SimulationSnapshot::Body &body = getSnapshot().crankshafts[m_crankshaft];
+    const int journalCount = static_cast<int>(crankshaft.rodJournalAngles.size());
     for (int i = 0; i < journalCount; ++i) {
         const int layer = i;
         if (layer > view->Layer1 || layer < view->Layer0) continue;
@@ -32,11 +33,11 @@ void CrankshaftObject::render(const ViewParameters *view) {
 
         resetShader();
         setTransform(
-            &m_crankshaft->m_body,
-            (float)m_crankshaft->getThrow(),
+            body,
+            (float)crankshaft.crankThrow,
             0.0f,
             0.0f,
-            (float)m_crankshaft->getRodJournalAngle(i));
+            (float)crankshaft.rodJournalAngles[i]);
 
         m_app->getShaders()->SetBaseColor(col);
         m_app->getEngine()->DrawModel(
@@ -46,8 +47,8 @@ void CrankshaftObject::render(const ViewParameters *view) {
     }
 
     setTransform(
-        &m_crankshaft->m_body,
-        (float)m_crankshaft->getThrow(),
+        body,
+        (float)crankshaft.crankThrow,
         0.0f,
         0.0f,
         0.0f);

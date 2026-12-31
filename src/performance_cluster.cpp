@@ -8,7 +8,6 @@
 #include <sstream>
 
 PerformanceCluster::PerformanceCluster() {
-    m_simulator = nullptr;
     m_timePerTimestepGauge = nullptr;
     m_timePerTimestepGauge = nullptr;
     m_fpsGauge = nullptr;
@@ -17,10 +16,7 @@ PerformanceCluster::PerformanceCluster() {
     m_inputSamplesGauge = nullptr;
     m_audioLagGauge = nullptr;
 
-    m_timePerTimestep = 0.0;
     m_filteredSimulationFrequency = 0.0;
-    m_inputBufferUsage = 0.0;
-    m_audioLatency = 0.0;
 }
 
 PerformanceCluster::~PerformanceCluster() {
@@ -183,7 +179,7 @@ void PerformanceCluster::update(float dt) {
 
     m_filteredSimulationFrequency =
         0.9 * m_filteredSimulationFrequency
-        + 0.1 * m_simulator->getSimulationFrequency() * m_simulator->getSimulationSpeed();
+        + 0.1 * getSnapshot().simulationFrequency * getSnapshot().simulationSpeed;
 }
 
 void PerformanceCluster::render() {
@@ -195,37 +191,22 @@ void PerformanceCluster::render() {
     const double idealTimePerTimestep = (1.0 / m_filteredSimulationFrequency);
     m_timePerTimestepGauge->m_bounds = grid.get(m_bounds, 1, 0);
     m_timePerTimestepGauge->m_gauge->m_value =
-        (float)(m_timePerTimestep / idealTimePerTimestep) * 100.0f;
+        (float)(getSnapshot().telemetry.timePerTimestep / idealTimePerTimestep) * 100.0f;
 
     m_fpsGauge->m_bounds = grid.get(m_bounds, 0, 0);
     m_fpsGauge->m_gauge->m_value = m_app->getEngine()->GetAverageFramerate();
 
     m_simSpeedGauge->m_bounds = grid.get(m_bounds, 2, 0);
-    m_simSpeedGauge->m_gauge->m_value = 1 / (float)m_simulator->getSimulationSpeed();
+    m_simSpeedGauge->m_gauge->m_value = 1 / (float)getSnapshot().simulationSpeed;
 
     m_audioLagGauge->m_bounds = grid.get(m_bounds, 0, 1);
-    m_audioLagGauge->m_gauge->m_value = (float)m_audioLatency * 100.0f;
+    m_audioLagGauge->m_gauge->m_value = (float)getSnapshot().telemetry.audioLatency * 100.0f;
 
     m_inputSamplesGauge->m_bounds = grid.get(m_bounds, 1, 1);
-    m_inputSamplesGauge->m_gauge->m_value = (float)m_inputBufferUsage * 100.0f;
+    m_inputSamplesGauge->m_gauge->m_value = (float)getSnapshot().telemetry.inputBufferUsage * 100.0f;
 
     m_simulationFrequencyGauge->m_bounds = grid.get(m_bounds, 2, 1);
-    m_simulationFrequencyGauge->m_gauge->m_value = (float)m_simulator->getSimulationFrequency();
+    m_simulationFrequencyGauge->m_gauge->m_value = (float)getSnapshot().simulationFrequency;
 
     UiElement::render();
-}
-
-void PerformanceCluster::addTimePerTimestepSample(double sample) {
-    const double r = 0.95;
-    m_timePerTimestep = r * m_timePerTimestep + (1 - r) * sample;
-}
-
-void PerformanceCluster::addAudioLatencySample(double sample) {
-    const double r = 0.95;
-    m_audioLatency = r * m_audioLatency + (1 - r) * sample;
-}
-
-void PerformanceCluster::addInputBufferUsageSample(double sample) {
-    const double r = 0.95;
-    m_inputBufferUsage = r * m_inputBufferUsage + (1 - r) * sample;
 }

@@ -10,7 +10,6 @@
 LoadSimulationCluster::LoadSimulationCluster() {
     m_torqueGauge = nullptr;
     m_hpGauge = nullptr;
-    m_simulator = nullptr;
     m_clutchPressureGauge = nullptr;
     m_filteredHorsepower = 0.0;
     m_filteredTorque = 0.0;
@@ -116,11 +115,12 @@ void LoadSimulationCluster::destroy() {
 void LoadSimulationCluster::update(float dt) {
     UiElement::update(dt);
 
+    const SimulationSnapshot &snapshot = getSnapshot();
     const float systemStatuses[] = {
-        isIgnitionOn() ? 1.0f : 0.01f,
-        m_simulator->m_starterMotor.m_enabled ? 1.0f : 0.01f,
-        m_simulator->m_dyno.m_enabled ? 1.0f : 0.01f,
-        m_simulator->m_dyno.m_hold ? (m_simulator->m_dyno.m_enabled ? 1.0f : 0.25f) : 0.01f
+        snapshot.ignitionEnabled ? 1.0f : 0.01f,
+        snapshot.starterEnabled ? 1.0f : 0.01f,
+        snapshot.dynoEnabled ? 1.0f : 0.01f,
+        snapshot.dynoHold ? (snapshot.dynoEnabled ? 1.0f : 0.25f) : 0.01f
     };
 
     constexpr float RC = 0.08f;
@@ -171,13 +171,11 @@ void LoadSimulationCluster::render() {
 
     const Bounds dynoSpeedBounds = grid.get(m_bounds, 0, 1);
     m_dynoSpeedGauge->m_gauge->m_value = 
-       (float)units::toRpm(std::abs(m_simulator->m_dyno.m_rotationSpeed));
+       (float)units::toRpm(std::abs(getSnapshot().dynoSpeed));
     m_dynoSpeedGauge->m_bounds = dynoSpeedBounds;
 
-    Engine *engine = m_simulator->getEngine();
-
     constexpr float shortenAngle = (float)units::angle(1.0, units::deg);
-    const double redline = units::toRpm((engine != nullptr) ? engine->getRedline() : 0);
+    const double redline = units::toRpm(getSnapshot().engine->redline);
     const double maxRpm = std::floor(redline / 500.0) * 500.0;
     m_dynoSpeedGauge->m_gauge->m_max = (int)(maxRpm);
     m_dynoSpeedGauge->m_gauge->setBandCount(1);
@@ -185,13 +183,13 @@ void LoadSimulationCluster::render() {
         { m_app->getRed(), (float)redline, (float)maxRpm, 3.0f, 6.0f, shortenAngle, -shortenAngle }, 0);
 
     const Bounds torqueBounds = grid.get(m_bounds, 1, 1);
-    m_torqueGauge->m_gauge->m_value = m_simulator->m_dyno.m_enabled
+    m_torqueGauge->m_gauge->m_value = getSnapshot().dynoEnabled
         ? (float)m_filteredTorque
         : (float)m_peakTorque;
     m_torqueGauge->m_bounds = torqueBounds;
 
     const Bounds horsepowerBounds = grid.get(m_bounds, 2, 1);
-    m_hpGauge->m_gauge->m_value = m_simulator->m_dyno.m_enabled
+    m_hpGauge->m_gauge->m_value = getSnapshot().dynoEnabled
         ? (float)m_filteredHorsepower
         : (float)m_peakHorsepower;
     m_hpGauge->m_bounds = horsepowerBounds;
@@ -213,9 +211,7 @@ void LoadSimulationCluster::drawCurrentGear(const Bounds &bounds) {
         title.move({ 0.0f, -pad }),
         std::fmin(24.0f, insetBounds.height() * 0.24f));
 
-    const int gear = (getTransmission() != nullptr)
-        ? getTransmission()->getGear()
-        : -1;
+    const int gear = getSnapshot().gear;
     std::stringstream ss;
     
     if (gear != -1) ss << (gear + 1);
@@ -226,9 +222,7 @@ void LoadSimulationCluster::drawCurrentGear(const Bounds &bounds) {
 
 void LoadSimulationCluster::drawClutchPressureGauge(const Bounds &bounds) {
     m_clutchPressureGauge->m_bounds = bounds;
-    m_clutchPressureGauge->m_gauge->m_value = (getTransmission() != nullptr)
-        ? (float)getTransmission()->getClutchPressure() * 100.0f
-        : 0.0f;
+    m_clutchPressureGauge->m_gauge->m_value = (float)getSnapshot().clutchPressure * 100.0f;
 }
 
 void LoadSimulationCluster::drawSystemStatus(const Bounds &bounds) {
@@ -284,8 +278,8 @@ void LoadSimulationCluster::updateHpAndTorque(float dt) {
     constexpr double RC = 0.1;
     const double alpha = dt / (dt + RC);
 
-    const double torque = m_simulator->getFilteredDynoTorque();
-    const double power = m_simulator->getDynoPower();
+    const double torque = getSnapshot().dynoTorque;
+    const double power = getSnapshot().dynoPower;
     const double torqueWithUnits = (m_torqueUnits == "Nm")
         ? (units::convert(torque, units::Nm))
         : (units::convert(torque, units::ft_lb));
@@ -296,24 +290,15 @@ void LoadSimulationCluster::updateHpAndTorque(float dt) {
     m_filteredTorque = (1 - alpha) * m_filteredTorque + alpha * torqueWithUnits;
     m_filteredHorsepower = (1 - alpha) * m_filteredHorsepower + alpha * powerWithUnits;
 
-    if (m_simulator->getEngine() != nullptr) {
-        if (m_filteredTorque > m_peakTorque) {
-            m_peakTorque = m_filteredTorque;
-            m_peakTorqueRpm = m_simulator->getEngine()->getRpm();
-        }
-
-        if (m_filteredHorsepower > m_peakHorsepower) {
-            m_peakHorsepower = std::fmax(m_peakHorsepower, m_filteredHorsepower);
-            m_peakHorsepowerRpm = m_simulator->getEngine()->getRpm();
-        }
+    if (m_filteredTorque > m_peakTorque) {
+        m_peakTorque = m_filteredTorque;
+        m_peakTorqueRpm = getSnapshot().rpm;
     }
-}
 
-bool LoadSimulationCluster::isIgnitionOn() const {
-    Engine *engine = m_simulator->getEngine();
-    return (engine != nullptr)
-        ? engine->getIgnitionModule()->m_enabled
-        : false;
+    if (m_filteredHorsepower > m_peakHorsepower) {
+        m_peakHorsepower = std::fmax(m_peakHorsepower, m_filteredHorsepower);
+        m_peakHorsepowerRpm = getSnapshot().rpm;
+    }
 }
 
 void LoadSimulationCluster::setUnits(){

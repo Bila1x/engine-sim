@@ -3,7 +3,6 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
 #include "gauge.h"
 
 class CylinderPressureGauge : public UiElement {
@@ -16,8 +15,6 @@ class CylinderPressureGauge : public UiElement {
 
         virtual void update(float dt);
         virtual void render();
-
-        Engine *m_engine;
 
     protected:
         std::vector<Gauge *> m_gauges;

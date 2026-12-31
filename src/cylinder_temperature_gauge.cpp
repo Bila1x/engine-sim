@@ -11,7 +11,6 @@
 #undef min
 
 CylinderTemperatureGauge::CylinderTemperatureGauge() {
-    m_engine = nullptr;
     m_maxTemperature = 2000.0;
     m_minTemperature = 200.0;
 }
@@ -36,11 +35,8 @@ void CylinderTemperatureGauge::update(float dt) {
     double maxTemperature = m_maxTemperature;
     double minTemperature = m_minTemperature;
 
-    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
-        Piston *piston = m_engine->getPiston(i);
-        CombustionChamber *chamber = m_engine->getChamber(i);
-
-        const double temperature = chamber->m_system.temperature();
+    for (const SimulationSnapshot::Cylinder &cylinder : getSnapshot().cylinders) {
+        const double temperature = cylinder.temperature;
         double value = temperature - m_minTemperature;
 
         m_maxTemperature = std::fmax(m_maxTemperature, value);
@@ -59,7 +55,8 @@ void CylinderTemperatureGauge::render() {
 
     drawCenteredText("Cyl. Temp.", title.inset(10.0f), 24.0f);
 
-    const int banks = m_engine->getCylinderBankCount();
+    const EngineDescription &engine = *getSnapshot().engine;
+    const int banks = static_cast<int>(engine.banks.size());
 
     Grid grid;
     grid.h_cells = banks;
@@ -71,22 +68,20 @@ void CylinderTemperatureGauge::render() {
     const ysVector hot = mix(background, m_app->getRed(), 0.1f);
     const ysVector cold = mix(background, m_app->getBlue(), 0.001f);
 
-    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
-        Piston *piston = m_engine->getPiston(i);
-        CombustionChamber *chamber = m_engine->getChamber(i);
-        CylinderBank *bank = piston->getCylinderBank();
-        const int bankIndex = bank->getIndex();
+    for (size_t i = 0; i < engine.cylinders.size(); ++i) {
+        const EngineDescription::Cylinder &cylinder = engine.cylinders[i];
+        const int cylindersInBank = engine.banks[cylinder.bank].geometry.getCylinderCount();
 
-        const Bounds &b = grid.get(body, bankIndex, 0);
+        const Bounds &b = grid.get(body, cylinder.bank, 0);
 
-        Grid bankGrid = { 1, bank->getCylinderCount() };
+        Grid bankGrid = { 1, cylindersInBank };
         const Bounds &b_cyl =
             bankGrid.get(
                 b,
                 0,
-                bank->getCylinderCount() - piston->getCylinderIndex() - 1).inset(5.0f);
+                cylindersInBank - cylinder.indexInBank - 1).inset(5.0f);
 
-        const double temperature = chamber->m_system.temperature();
+        const double temperature = getSnapshot().cylinders[i].temperature;
         double value = temperature - m_minTemperature;
 
         const Bounds worldBounds = getRenderBounds(b_cyl);

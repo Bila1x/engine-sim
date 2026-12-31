@@ -134,6 +134,10 @@ void UiElement::signal(Event event) {
     m_signalTarget->signal(this, event);
 }
 
+const SimulationSnapshot &UiElement::getSnapshot() const {
+    return m_app->getSnapshot();
+}
+
 float UiElement::pixelsToUnits(float length) const {
     return length;// m_app->pixelsToUnits(length);
 }

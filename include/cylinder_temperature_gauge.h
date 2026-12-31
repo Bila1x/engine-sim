@@ -3,7 +3,6 @@
 
 #include "ui_element.h"
 
-#include "engine.h"
 #include "gauge.h"
 
 class CylinderTemperatureGauge : public UiElement {
@@ -17,7 +16,6 @@ class CylinderTemperatureGauge : public UiElement {
         virtual void update(float dt);
         virtual void render();
 
-        Engine *m_engine;
         double m_maxTemperature;
         double m_minTemperature;
 };
