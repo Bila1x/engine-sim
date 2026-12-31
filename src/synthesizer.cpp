@@ -264,11 +264,7 @@ void Synthesizer::renderAudio() {
 
     lk0.unlock();
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        m_filters[i].airNoiseLowPass.setCutoffFrequency(
-            static_cast<float>(params.airNoiseFrequencyCutoff), m_audioSampleRate);
-        m_filters[i].jitterFilter.setJitterScale(params.inputSampleNoise);
-    }
+    applyFilterParameters(params);
 
     for (int i = 0; i < n; ++i) {
         m_audioBuffer.write(quantizeSample(renderSample(i, params), params));
@@ -283,9 +279,7 @@ int Synthesizer::availableInputSamples() const {
         return 0;
     }
 
-    const size_t size = m_inputChannels[0].data.size();
-    const size_t pending = static_cast<size_t>(m_inputSamplesRead);
-    return size > pending ? static_cast<int>(size - pending) : 0;
+    return static_cast<int>(m_inputChannels[0].data.size());
 }
 
 int Synthesizer::renderAudioFloat(float *output, int maxSamples) {
@@ -297,13 +291,6 @@ int Synthesizer::renderAudioFloat(float *output, int maxSamples) {
     int n = 0;
     {
         std::lock_guard<std::mutex> lk0(m_lock0);
-        if (m_inputSamplesRead > 0) {
-            for (int i = 0; i < m_inputChannelCount; ++i) {
-                m_inputChannels[i].data.removeBeginning(m_inputSamplesRead);
-            }
-            m_inputSamplesRead = 0;
-        }
-
         n = std::min(
             maxSamples,
             std::min(m_inputBufferSize, static_cast<int>(m_inputChannels[0].data.size())));
@@ -319,11 +306,7 @@ int Synthesizer::renderAudioFloat(float *output, int maxSamples) {
     }
 
     if (n > 0) {
-        for (int i = 0; i < m_inputChannelCount; ++i) {
-            m_filters[i].airNoiseLowPass.setCutoffFrequency(
-                static_cast<float>(params.airNoiseFrequencyCutoff), m_audioSampleRate);
-            m_filters[i].jitterFilter.setJitterScale(params.inputSampleNoise);
-        }
+        applyFilterParameters(params);
 
         for (int i = 0; i < n; ++i) {
             output[i] = renderSample(i, params) * params.volume;
@@ -354,6 +337,14 @@ void Synthesizer::setInputSampleRate(double sampleRate) {
     if (sampleRate != m_inputSampleRate) {
         std::lock_guard<std::mutex> lock(m_lock0);
         m_inputSampleRate = sampleRate;
+    }
+}
+
+void Synthesizer::applyFilterParameters(const AudioParameters &params) {
+    for (int i = 0; i < m_inputChannelCount; ++i) {
+        m_filters[i].airNoiseLowPass.setCutoffFrequency(
+            static_cast<float>(params.airNoiseFrequencyCutoff), m_audioSampleRate);
+        m_filters[i].jitterFilter.setJitterScale(params.inputSampleNoise);
     }
 }
 
@@ -416,10 +407,6 @@ int16_t Synthesizer::quantizeSample(float signal, const AudioParameters &params)
     }
 
     return static_cast<int16_t>(r_int);
-}
-
-int16_t Synthesizer::renderAudio(int inputSample) {
-    return quantizeSample(renderSample(inputSample, m_audioParameters), m_audioParameters);
 }
 
 double Synthesizer::getLevelerGain() {

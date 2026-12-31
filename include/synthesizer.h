@@ -47,6 +47,7 @@ class Synthesizer {
             double lastInputSample = 0.0f;
         };
 
+        // SplitMix64. One per channel, so the noise depends on neither rand() nor thread timing
         struct ChannelRng {
             uint64_t state = 0;
 
@@ -101,6 +102,9 @@ class Synthesizer {
 
         void audioRenderingThread();
         void renderAudio();
+
+        // Unleveled samples, straight to the caller. Use either these or renderAudio() and its
+        // thread on a synthesizer, never both: they track the input they have read differently.
         int availableInputSamples() const;
         int renderAudioFloat(float *output, int maxSamples);
 
@@ -112,7 +116,7 @@ class Synthesizer {
         void setInputSampleRate(double sampleRate);
         double getInputSampleRate() const { return m_inputSampleRate; }
 
-        int16_t renderAudio(int inputOffset);
+        void applyFilterParameters(const AudioParameters &params);
         float renderSample(int inputOffset, const AudioParameters &params);
         int16_t quantizeSample(float signal, const AudioParameters &params);
 

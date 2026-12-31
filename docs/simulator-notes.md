@@ -89,8 +89,8 @@ engine sounds right.
   one-sample spike of 2,000 (6% of full scale) anywhere, but only about 5 in 6 cuts, because
   a cut where the waveform happens to line up leaves no jump. More than about 25 clicks per
   second count as part of the sound; look for those in `spectrograms.png`.
-- **Clipping, stalls, timeouts:** reported by the runner while it renders, so `./sim check`
-  doesn't repeat them.
+- **Stalls, timeouts:** reported by the runner while it renders, so `./sim check` doesn't
+  repeat them. Its recordings can't clip: it renders in float and sets the peak at the end.
 - **Skipped gears:** any gear that got less than 0.3 s with the clutch locked and the
   throttle open.
 
