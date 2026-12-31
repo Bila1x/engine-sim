@@ -72,11 +72,7 @@ void CombustionChamber::initialize(const Parameters &params) {
     m_cylinderCrossSectionSurfaceArea = constants::pi * bore_r * bore_r;
     m_cylinderWidthApproximation = std::sqrt(m_cylinderCrossSectionSurfaceArea);
 
-    m_volume = getVolume();
-    const double height = m_volume / m_cylinderCrossSectionSurfaceArea;
-    m_cylinderSurfaceArea =
-        height * constants::pi * m_head->getCylinderBank()->getBore()
-        + m_cylinderCrossSectionSurfaceArea * 2;
+    const double height = getVolume() / m_cylinderCrossSectionSurfaceArea;
     m_system.setGeometry(
         m_cylinderWidthApproximation,
         height,

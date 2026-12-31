@@ -92,7 +92,6 @@ class GasSystem {
         inline static double chokedFlowLimit(int degreesOfFreedom);
         inline static double chokedFlowRate(int degreesOfFreedom);
 
-        inline double approximateDensity() const;
         inline int degreesOfFreedom() const { return m_degreesOfFreedom; }
         inline double n() const;
         inline double n(double V) const;
@@ -152,10 +151,6 @@ inline double GasSystem::chokedFlowRate(int degreesOfFreedom) {
     return flowRate;
 }
 
-inline double GasSystem::approximateDensity() const {
-    return (units::AirMolecularMass * n()) / volume();
-}
-
 inline double GasSystem::n() const {
     return m_state.n_mol;
 }
@@ -179,8 +174,7 @@ inline double GasSystem::c_squared() const {
 }
 
 inline double GasSystem::c() const {
-    const double c_sq = c_squared();
-    return (c_sq > 0) ? std::sqrt(c_sq) : 0;
+    return std::sqrt(c_squared());
 }
 
 inline double GasSystem::totalEnergy() const {
@@ -216,9 +210,7 @@ inline double GasSystem::dynamicPressure(double dx, double dy) const {
 
     const double hcr = heatCapacityRatio();
     const double staticPressure = pressure();
-    const double density = approximateDensity();
-    const double c_squared = staticPressure * hcr / density;
-    const double machNumber_squared = v * v / c_squared;
+    const double machNumber_squared = v * v / c_squared();
 
     // Below is equivalent to:
     // staticPressure * pow(1 + ((hcr - 1) / 2) * machNumber * machNumber, hcr / (hcr - 1)) - 1)

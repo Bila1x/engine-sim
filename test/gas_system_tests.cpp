@@ -931,10 +931,16 @@ TEST(GasSystemTests, ZeroFlowConstantLeavesSystemsUnchanged) {
     params.crossSectionArea_1 = 1e-3;
 
     EXPECT_DOUBLE_EQ(GasSystem::flow(params), 0.0);
-    EXPECT_TRUE(std::isfinite(empty0.velocity_x()));
-    EXPECT_TRUE(std::isfinite(empty1.velocity_x()));
-    EXPECT_TRUE(std::isfinite(empty0.kineticEnergy()));
-    EXPECT_TRUE(std::isfinite(empty1.kineticEnergy()));
+    EXPECT_DOUBLE_EQ(empty0.flow(0.0, 1e-4, units::pressure(1.0, units::atm), units::celcius(25.0)), 0.0);
+
+    // An empty system reports no velocity, whatever its momentum: only gas added later shows a NaN
+    for (GasSystem *system : { &empty0, &empty1 }) {
+        system->gainN(1.0, 1000.0);
+        EXPECT_DOUBLE_EQ(system->n(), 1.0);
+        EXPECT_DOUBLE_EQ(system->kineticEnergy(), 1000.0);
+        EXPECT_DOUBLE_EQ(system->velocity_x(), 0.0);
+        EXPECT_DOUBLE_EQ(system->velocity_y(), 0.0);
+    }
 }
 
 TEST(GasSystemTests, SpeedOfSoundSquaredMatchesC) {
