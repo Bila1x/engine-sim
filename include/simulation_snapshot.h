@@ -8,6 +8,7 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -183,16 +184,22 @@ struct SimulationSnapshot {
     SimulationTelemetry telemetry;
 };
 
-// Belongs to whatever runs the simulation. It fills one snapshot while the UI reads the other.
+// Hands snapshots from the thread that simulates to the one that draws. Neither waits for the
+// other: one snapshot is being filled, one is being read, and the third is the newest complete one.
 class SnapshotPublisher {
     public:
-        // Forgets the previous engine, which may already be gone, and publishes the new one
+        // Forgets the previous engine, which may already be gone, and shows the new one. Neither
+        // thread may use the publisher meanwhile.
         void load(Simulator *simulator);
+
+        // For the thread that simulates
         void publish();
-
-        const SimulationSnapshot &latest() const { return m_snapshots[m_latest]; }
-
         SimulationTelemetry &telemetry() { return m_telemetry; }
+
+        // For the thread that draws, once per frame. The latest snapshot stays the same until the
+        // next acquire(), which returns whether there was a newer one.
+        bool acquire();
+        const SimulationSnapshot &latest() const { return m_snapshots[m_reading]; }
 
     private:
         std::shared_ptr<const CamDescription> describe(const Camshaft *camshaft);
@@ -202,8 +209,13 @@ class SnapshotPublisher {
         std::map<const Camshaft *, std::shared_ptr<const CamDescription>> m_cams;
         SimulationTelemetry m_telemetry;
 
-        SimulationSnapshot m_snapshots[2];
-        int m_latest = 0;
+        SimulationSnapshot m_snapshots[3];
+        int m_filling = 0;
+        int m_reading = 1;
+
+        std::mutex m_lock; // For the two below
+        int m_newest = 2;
+        bool m_acquired = true; // Whether the newest one has been
 };
 
 #endif /* ATG_ENGINE_SIM_SIMULATION_SNAPSHOT_H */

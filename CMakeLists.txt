@@ -90,6 +90,7 @@ add_library(engine-sim STATIC
     src/scope_trace.cpp
     src/simulation_controls.cpp
     src/simulation_snapshot.cpp
+    src/simulation_thread.cpp
     src/simulator.cpp
     src/standard_valvetrain.cpp
     src/starter_motor.cpp
@@ -143,6 +144,7 @@ add_library(engine-sim STATIC
     include/scope_trace.h
     include/simulation_controls.h
     include/simulation_snapshot.h
+    include/simulation_thread.h
     include/simulator.h
     include/standard_valvetrain.h
     include/starter_motor.h
@@ -373,7 +375,8 @@ add_executable(engine-sim-test
 if (PIRANHA_ENABLED)
     target_sources(engine-sim-test PRIVATE
         test/compiler_tests.cpp
-        test/simulation_snapshot_tests.cpp)
+        test/simulation_snapshot_tests.cpp
+        test/simulation_thread_tests.cpp)
     target_link_libraries(engine-sim-test engine-sim-script-interpreter)
 endif (PIRANHA_ENABLED)
 

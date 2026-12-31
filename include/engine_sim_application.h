@@ -5,6 +5,7 @@
 #include "simulator.h"
 #include "simulation_controls.h"
 #include "simulation_snapshot.h"
+#include "simulation_thread.h"
 #include "engine.h"
 #include "simulation_object.h"
 #include "ui_manager.h"
@@ -132,7 +133,8 @@ class EngineSimApplication {
 
     protected:
         virtual void initialize();
-        virtual void process();
+        void startSimulation();
+        void feedAudio(); // On the simulation thread
         virtual void render();
         void silenceAudio(SampleOffset offset, SampleOffset samples);
 
@@ -176,6 +178,10 @@ class EngineSimApplication {
         Transmission *m_transmission;
         Simulator *m_simulator;
         SnapshotPublisher m_snapshots;
+
+        // While it runs, everything else here leaves the simulator, its engine, vehicle and
+        // transmission, and the audio buffers and source alone
+        SimulationThread m_simulationThread;
 
         UiManager m_uiManager;
         EngineView *m_engineView;
