@@ -225,6 +225,25 @@ TEST(SimulationSnapshotTests, ReportsAFlameThatWentOutBeforeTheReaderLooked) {
     EXPECT_FALSE(publisher.latest().cylinders[0].litSinceLastSnapshot);
 }
 
+// In slow motion a flame burns across many frames, and a fast display draws each snapshot more than
+// once. The ignition lights must not flicker.
+TEST(SimulationSnapshotTests, KeepsReportingAFlameThatStillBurns) {
+    Car car(Mustang);
+    SnapshotPublisher publisher;
+    publisher.load(car.simulator);
+    cranking().applyTo(car.simulator);
+
+    CombustionChamber *chamber = car.engine()->getChamber(0);
+    for (int i = 0; i < 300 && !chamber->isLit(); ++i) car.run(0.01);
+    ASSERT_TRUE(chamber->isLit());
+
+    publisher.publish();
+    EXPECT_TRUE(publisher.acquire());
+    EXPECT_TRUE(publisher.latest().cylinders[0].litSinceLastSnapshot);
+    EXPECT_FALSE(publisher.acquire()); // The same one again
+    EXPECT_TRUE(publisher.latest().cylinders[0].litSinceLastSnapshot);
+}
+
 TEST(SimulationSnapshotTests, TracesEverySecondStep) {
     Car car(Mustang);
     SnapshotPublisher publisher;

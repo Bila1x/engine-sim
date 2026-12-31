@@ -114,9 +114,9 @@ engine sounds right.
   needs a field there. Don't use a pointer into a snapshot after its frame: the oscilloscopes set
   theirs again in every `render()`.
 - To replace the simulator or its engine, stop the thread first, as `reloadScript()` does.
-- ThreadSanitizer makes physics too slow for real time, so `SimulationThreadTests.KeepsUp...` fails
-  under it. Look for its warnings instead. The container of `./sim` has no runtime for it; GCC's
-  `libtsan` works.
+- `SimulationThreadTests.KeepsUp...` needs physics to run in about real time. It fails on a computer
+  that is too slow or busy (`RT/DT` near 120 or more), and under ThreadSanitizer: look for its
+  warnings instead. The container of `./sim` has no runtime for it; GCC's `libtsan` works.
 - The Mustang measured 83 to 96 on a Core Ultra laptop held at 1.7 GHz by power saving, at
   25 to 33 fps, before it used the `exhaust_system` settings from `limit_port_flow` on. Those take
   5 to 7% longer, so it may pass 100 there now. Compiler flags made no difference.

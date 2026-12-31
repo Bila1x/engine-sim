@@ -175,9 +175,9 @@ void SnapshotPublisher::load(Simulator *simulator) {
 bool SnapshotPublisher::acquire() {
     std::lock_guard<std::mutex> lock(m_lock);
     if (m_acquired) {
-        // Drawn before, so its flames aren't new anymore
+        // Drawn before, so only flames that still burn count again
         for (SimulationSnapshot::Cylinder &cylinder : m_snapshots[m_reading].cylinders) {
-            cylinder.litSinceLastSnapshot = false;
+            cylinder.litSinceLastSnapshot = cylinder.lit;
         }
 
         return false;
