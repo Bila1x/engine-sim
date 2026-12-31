@@ -62,6 +62,8 @@ void Synthesizer::initialize(const Parameters &p) {
 
     m_filters = new ProcessingFilters[p.inputChannelCount];
     for (int i = 0; i < p.inputChannelCount; ++i) {
+        m_filters[i].airNoiseRng.seed(static_cast<uint64_t>(i));
+
         m_filters[i].airNoiseLowPass.setCutoffFrequency(
             m_audioParameters.airNoiseFrequencyCutoff, m_audioSampleRate);
 
@@ -256,22 +258,63 @@ void Synthesizer::renderAudio() {
         m_inputChannels[i].data.read(n, m_inputChannels[i].transferBuffer);
     }
     
+    const AudioParameters params = m_audioParameters;
     m_inputSamplesRead = n;
     m_processed = true;
 
     lk0.unlock();
 
-    for (int i = 0; i < m_inputChannelCount; ++i) {
-        m_filters[i].airNoiseLowPass.setCutoffFrequency(
-            static_cast<float>(m_audioParameters.airNoiseFrequencyCutoff), m_audioSampleRate);
-        m_filters[i].jitterFilter.setJitterScale(m_audioParameters.inputSampleNoise);
-    }
+    applyFilterParameters(params);
 
     for (int i = 0; i < n; ++i) {
-        m_audioBuffer.write(renderAudio(i));
+        m_audioBuffer.write(quantizeSample(renderSample(i, params), params));
     }
 
     m_cv0.notify_one();
+}
+
+int Synthesizer::availableInputSamples() const {
+    std::lock_guard<std::mutex> lk0(m_lock0);
+    if (m_inputChannelCount == 0) {
+        return 0;
+    }
+
+    return static_cast<int>(m_inputChannels[0].data.size());
+}
+
+int Synthesizer::renderAudioFloat(float *output, int maxSamples) {
+    if (output == nullptr || maxSamples <= 0 || m_inputChannelCount == 0) {
+        return 0;
+    }
+
+    AudioParameters params;
+    int n = 0;
+    {
+        std::lock_guard<std::mutex> lk0(m_lock0);
+        n = std::min(
+            maxSamples,
+            std::min(m_inputBufferSize, static_cast<int>(m_inputChannels[0].data.size())));
+
+        if (n > 0) {
+            for (int i = 0; i < m_inputChannelCount; ++i) {
+                m_inputChannels[i].data.readAndRemove(n, m_inputChannels[i].transferBuffer);
+            }
+        }
+
+        params = m_audioParameters;
+        m_processed = true;
+    }
+
+    if (n > 0) {
+        applyFilterParameters(params);
+
+        for (int i = 0; i < n; ++i) {
+            output[i] = renderSample(i, params) * params.volume;
+        }
+    }
+
+    m_cv0.notify_one();
+    return n;
 }
 
 double Synthesizer::getLatency() const {
@@ -297,15 +340,21 @@ void Synthesizer::setInputSampleRate(double sampleRate) {
     }
 }
 
-int16_t Synthesizer::renderAudio(int inputSample) {
-    const float airNoise = m_audioParameters.airNoise;
-    const float dF_F_mix = m_audioParameters.dF_F_mix;
-    const float convAmount = m_audioParameters.convolution;
+void Synthesizer::applyFilterParameters(const AudioParameters &params) {
+    for (int i = 0; i < m_inputChannelCount; ++i) {
+        m_filters[i].airNoiseLowPass.setCutoffFrequency(
+            static_cast<float>(params.airNoiseFrequencyCutoff), m_audioSampleRate);
+        m_filters[i].jitterFilter.setJitterScale(params.inputSampleNoise);
+    }
+}
+
+float Synthesizer::renderSample(int inputSample, const AudioParameters &params) {
+    const float airNoise = params.airNoise;
+    const float dF_F_mix = params.dF_F_mix;
+    const float convAmount = params.convolution;
 
     float signal = 0;
     for (int i = 0; i < m_inputChannelCount; ++i) {
-        const float r_0 = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
-
         const float jitteredSample =
             m_filters[i].jitterFilter.fast_f(m_inputChannels[i].transferBuffer[inputSample]);
 
@@ -314,9 +363,9 @@ int16_t Synthesizer::renderAudio(int inputSample) {
         const float f = f_in - f_dc;
         const float f_p = m_filters[i].derivative.f(f_in);
 
-        const float noise = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
+        const float noise = m_filters[i].airNoiseRng.nextUnitSigned();
         const float r =
-            m_filters->airNoiseLowPass.fast_f(noise);
+            m_filters[i].airNoiseLowPass.fast_f(noise);
         const float r_mixed =
             airNoise * r + (1 - airNoise);
 
@@ -335,7 +384,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
     }
 
     const float cabinStep = 20.0f / m_audioSampleRate; // Moves in or out in 50 ms
-    m_cabinMix += std::clamp(m_audioParameters.cabin - m_cabinMix, -cabinStep, cabinStep);
+    m_cabinMix += std::clamp(params.cabin - m_cabinMix, -cabinStep, cabinStep);
     if (m_cabinMix > 0) {
         signal += m_cabinMix * (m_cabinFilter.f(signal) - signal);
     }
@@ -343,10 +392,12 @@ int16_t Synthesizer::renderAudio(int inputSample) {
         m_cabinFilter.skip(signal);
     }
 
-    signal = m_antialiasing.fast_f(signal);
+    return m_antialiasing.fast_f(signal);
+}
 
-    m_levelingFilter.p_target = m_audioParameters.levelerTarget;
-    const float v_leveled = m_levelingFilter.f(signal) * m_audioParameters.volume;
+int16_t Synthesizer::quantizeSample(float signal, const AudioParameters &params) {
+    m_levelingFilter.p_target = params.levelerTarget;
+    const float v_leveled = m_levelingFilter.f(signal) * params.volume;
     int r_int = std::lround(v_leveled);
     if (r_int > INT16_MAX) {
         r_int = INT16_MAX;

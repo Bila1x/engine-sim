@@ -171,10 +171,6 @@ public:
         parameters.cabin = cabin ? 1.0f : 0.0f;
         synth.setAudioParameters(parameters);
 
-        // The app's leveler forgets a peak with a 23 ms time constant, so it pumps between
-        // exhaust pulses and clips. Bypass it; master() sets the levels instead.
-        synth.m_levelingFilter.p_minLevel = synth.m_levelingFilter.p_maxLevel = 1.0f;
-
         for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
             ImpulseResponse *ir = m_engine->getExhaustSystem(i)->getImpulseResponse();
             const std::vector<int16_t> samples =
@@ -200,23 +196,16 @@ public:
         m_time += steps * m_simulator->getTimestep();
 
         Synthesizer &synth = m_simulator->synthesizer();
-        if (steps > 0 && synth.m_inputChannels[0].data.size() > 0) {
-            // The synthesizer only outputs 16-bit samples. Track the level with its
-            // volume control (leaving headroom) and divide it back out, which keeps
-            // full precision from idle to full throttle.
-            synth.m_audioParameters.volume = m_gain;
-            synth.renderAudio();
-            std::vector<int16_t> samples(synth.m_audioBuffer.size());
-            synth.readAudioOutput(int(samples.size()), samples.data());
-
-            int peak = 1;
-            for (int16_t sample : samples) {
-                peak = std::max(peak, std::abs(int(sample)));
-                m_audio.push_back(sample / m_gain);
+        if (steps > 0) {
+            // Render unleveled float samples directly, bypassing the app's 16-bit leveler;
+            // master() sets the final levels instead.
+            const int available = synth.availableInputSamples();
+            if (available > 0) {
+                const size_t offset = m_audio.size();
+                m_audio.resize(offset + available);
+                const int rendered = synth.renderAudioFloat(m_audio.data() + offset, available);
+                m_audio.resize(offset + rendered);
             }
-
-            if (peak >= INT16_MAX) ++m_clippedFrames;
-            m_gain *= std::clamp(2000.0f / peak, 0.05f, 1.05f);
         }
     }
 
@@ -230,10 +219,7 @@ public:
 
     void clearAudio() {
         m_audio.clear();
-        m_clippedFrames = 0;
     }
-
-    int clippedFrames() const { return m_clippedFrames; }
 
     std::vector<float> m_audio;
     double m_launchRpm = 0; // 0 = not launching
@@ -244,8 +230,6 @@ private:
     Transmission *m_transmission = nullptr;
     Simulator *m_simulator = nullptr;
     double m_time = 0;
-    float m_gain = 1e-3f;
-    int m_clippedFrames = 0;
 };
 
 // Automatic level control, like a phone's, and peak normalization. It reacts only to sound
@@ -656,9 +640,6 @@ int main(int argc, char **argv) {
         if (!scenario.empty()) runner.run(scenario);
         if (!wav.empty()) {
             if (session.m_audio.empty()) fail("nothing was recorded");
-            if (session.clippedFrames() > 0) {
-                std::cerr << "warning: " << session.clippedFrames() << " frames clipped\n";
-            }
             writeWav(wav, master(session.m_audio, std::max(1.0, ratio)));
             printf("%s: %.1f s\n", wav.c_str(), session.m_audio.size() / double(AudioRate));
         }

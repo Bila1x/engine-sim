@@ -10,6 +10,7 @@
 #include "butterworth_low_pass_filter.h"
 
 #include <cinttypes>
+#include <cstdint>
 #include <thread>
 #include <mutex>
 #include <atomic>
@@ -46,6 +47,28 @@ class Synthesizer {
             double lastInputSample = 0.0f;
         };
 
+        // SplitMix64. One per channel, so the noise depends on neither rand() nor thread timing
+        struct ChannelRng {
+            uint64_t state = 0;
+
+            void seed(uint64_t value) {
+                state = value;
+                state = next();
+            }
+
+            uint64_t next() {
+                uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
+                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+                z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+                return z ^ (z >> 31);
+            }
+
+            float nextUnitSigned() {
+                constexpr float scale = 1.0f / static_cast<float>(1u << 23);
+                return static_cast<float>(next() >> 40) * scale - 1.0f;
+            }
+        };
+
         struct ProcessingFilters {
             ConvolutionFilter convolution;
             DerivativeFilter derivative;
@@ -53,6 +76,7 @@ class Synthesizer {
             ButterworthLowPassFilter<float> airNoiseLowPass;
             LowPassFilter inputDcFilter;
             ButterworthLowPassFilter<double> antialiasing;
+            ChannelRng airNoiseRng;
         };
 
     public:
@@ -79,6 +103,11 @@ class Synthesizer {
         void audioRenderingThread();
         void renderAudio();
 
+        // Unleveled samples, straight to the caller. Use either these or renderAudio() and its
+        // thread on a synthesizer, never both: they track the input they have read differently.
+        int availableInputSamples() const;
+        int renderAudioFloat(float *output, int maxSamples);
+
         double getLatency() const;
 
         int inputDelta(int s1, int s0) const;
@@ -87,7 +116,9 @@ class Synthesizer {
         void setInputSampleRate(double sampleRate);
         double getInputSampleRate() const { return m_inputSampleRate; }
 
-        int16_t renderAudio(int inputOffset);
+        void applyFilterParameters(const AudioParameters &params);
+        float renderSample(int inputOffset, const AudioParameters &params);
+        int16_t quantizeSample(float signal, const AudioParameters &params);
 
         double getLevelerGain();
         AudioParameters getAudioParameters();
@@ -117,7 +148,7 @@ class Synthesizer {
         std::atomic<bool> m_run;
         bool m_processed;
 
-        std::mutex m_lock0;
+        mutable std::mutex m_lock0;
         std::condition_variable m_cv0;
 
         ProcessingFilters *m_filters;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <new>
 #include <vector>
@@ -327,4 +328,236 @@ TEST(SynthesizerTests, MovingIntoTheCabinAndOutDoesNotClick) {
             for (size_t i = 28700; i < moving.size(); ++i) ASSERT_NEAR(moving[i], settled[i], 2);
         }
     }
+}
+
+namespace {
+
+std::vector<int16_t> renderAirNoiseInt16(
+    int channels,
+    bool channel0Active,
+    bool channel1Active,
+    float airNoise,
+    unsigned int globalSeed,
+    int extraGlobalRandPerBlock)
+{
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+    constexpr int Blocks = 8;
+
+    Synthesizer::Parameters params;
+    params.inputChannelCount = channels;
+    params.audioSampleRate = params.inputSampleRate = Rate;
+    params.inputBufferSize = 4 * Block;
+    params.audioBufferSize = 4 * Block;
+    params.initialAudioParameters.airNoise = airNoise;
+    params.initialAudioParameters.inputSampleNoise = 0.0f;
+    params.initialAudioParameters.dF_F_mix = 0.0f;
+    params.initialAudioParameters.convolution = 0.0f;
+    params.initialAudioParameters.levelerMinGain = params.initialAudioParameters.levelerMaxGain = 1.0f;
+
+    Synthesizer synth;
+    synth.initialize(params);
+    const int16_t unitImpulse = INT16_MAX;
+    for (int ch = 0; ch < channels; ++ch) {
+        synth.initializeImpulseResponse(&unitImpulse, 1, 1.0f, ch);
+    }
+
+    std::vector<int16_t> discard(4 * Block);
+    synth.readAudioOutput(4 * Block, discard.data());
+
+    std::srand(globalSeed);
+    std::vector<int16_t> output;
+    output.reserve(Blocks * Block);
+    std::vector<double> input(channels, 0.0);
+
+    for (int b = 0; b < Blocks; ++b) {
+        for (int r = 0; r < extraGlobalRandPerBlock; ++r) {
+            (void)std::rand();
+        }
+        for (int j = 0; j < Block; ++j) {
+            const int sampleIndex = b * Block + j;
+            const double tone = 15000.0 * std::sin(2.0 * 3.14159265 * 200.0 * sampleIndex / Rate);
+            if (channels > 0) input[0] = channel0Active ? tone : 0.0;
+            if (channels > 1) input[1] = channel1Active ? tone : 0.0;
+            synth.writeInput(input.data());
+        }
+
+        synth.endInputBlock();
+        synth.renderAudio();
+        const size_t offset = output.size();
+        output.resize(offset + Block);
+        output.resize(offset + synth.readAudioOutput(Block, output.data() + offset));
+    }
+
+    synth.destroy();
+    return output;
+}
+
+} // namespace
+
+TEST(SynthesizerTests, AirNoiseIsIndependentOfGlobalRand) {
+    const std::vector<int16_t> runA = renderAirNoiseInt16(2, true, true, 1.0f, 1u, 0);
+    const std::vector<int16_t> runB = renderAirNoiseInt16(2, true, true, 1.0f, 99999u, 7);
+    const std::vector<int16_t> noiseFree = renderAirNoiseInt16(2, true, true, 0.0f, 1u, 0);
+
+    ASSERT_FALSE(runA.empty());
+    EXPECT_EQ(runA, runB);
+    EXPECT_NE(runA, noiseFree);
+}
+
+TEST(SynthesizerTests, EachChannelUsesItsOwnAirNoiseLowPass) {
+    const std::vector<int16_t> oneChannel = renderAirNoiseInt16(1, true, false, 1.0f, 1u, 0);
+    const std::vector<int16_t> twoChannelsSecondSilent = renderAirNoiseInt16(2, true, false, 1.0f, 1u, 0);
+    const std::vector<int16_t> twoChannelsFirstSilent = renderAirNoiseInt16(2, false, true, 1.0f, 1u, 0);
+    const std::vector<int16_t> channel1NoiseFree = renderAirNoiseInt16(2, false, true, 0.0f, 1u, 0);
+
+    ASSERT_FALSE(oneChannel.empty());
+    EXPECT_EQ(oneChannel, twoChannelsSecondSilent);
+    EXPECT_NE(twoChannelsFirstSilent, oneChannel);
+    EXPECT_NE(twoChannelsFirstSilent, channel1NoiseFree);
+
+    const bool channel1HasNonZeroSignal = std::any_of(
+        twoChannelsFirstSilent.begin(),
+        twoChannelsFirstSilent.end(),
+        [](int16_t sample) { return sample != 0; });
+    EXPECT_TRUE(channel1HasNonZeroSignal);
+}
+
+TEST(SynthesizerTests, FloatOutputPreservesDynamicRangeWithoutLevelingOrClipping) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+
+    const auto renderWithAmplitude = [&](double amplitude) {
+        Synthesizer::Parameters params;
+        params.inputChannelCount = 1;
+        params.audioSampleRate = params.inputSampleRate = Rate;
+        params.inputBufferSize = 4 * Block;
+        params.audioBufferSize = 4 * Block;
+        params.initialAudioParameters.airNoise = 0.0f;
+        params.initialAudioParameters.inputSampleNoise = 0.0f;
+        params.initialAudioParameters.dF_F_mix = 0.0f;
+        params.initialAudioParameters.convolution = 0.0f;
+        // Leave default leveler settings active to verify the float path bypasses them.
+
+        Synthesizer synth;
+        synth.initialize(params);
+        const int16_t unitImpulse = INT16_MAX;
+        synth.initializeImpulseResponse(&unitImpulse, 1, 1.0f, 0);
+
+        std::vector<float> output;
+        for (int b = 0; b < 4; ++b) {
+            for (int j = 0; j < Block; ++j) {
+                const int sampleIndex = b * Block + j;
+                const double sample = amplitude * std::sin(2.0 * 3.14159265 * 200.0 * sampleIndex / Rate);
+                synth.writeInput(&sample);
+            }
+            synth.endInputBlock();
+            const int available = synth.availableInputSamples();
+            EXPECT_GT(available, 0);
+            const size_t offset = output.size();
+            output.resize(offset + available);
+            const int rendered = synth.renderAudioFloat(output.data() + offset, available);
+            EXPECT_EQ(rendered, available);
+        }
+
+        synth.destroy();
+        return output;
+    };
+
+    const std::vector<float> loud = renderWithAmplitude(100000.0);
+    const std::vector<float> quiet = renderWithAmplitude(0.01);
+
+    ASSERT_EQ(loud.size(), quiet.size());
+    ASSERT_FALSE(loud.empty());
+
+    float loudPeak = 0.0f;
+    float quietPeak = 0.0f;
+    for (float s : loud) loudPeak = std::max(loudPeak, std::abs(s));
+    for (float s : quiet) quietPeak = std::max(quietPeak, std::abs(s));
+
+    // Above INT16_MAX (32767) without clipping, and linear down to tiny amplitudes.
+    EXPECT_GT(loudPeak, 80000.0f);
+    EXPECT_GT(quietPeak, 0.008f);
+    EXPECT_NEAR(loudPeak / quietPeak, 1.0e7f, 1.0e4f);
+}
+
+TEST(SynthesizerTests, FloatOutputMatchesUnleveledInt16AndSupportsChunkedReads) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+
+    const auto makeSynth = [&](Synthesizer &synth) {
+        Synthesizer::Parameters params;
+        params.inputChannelCount = 2;
+        params.audioSampleRate = params.inputSampleRate = Rate;
+        params.inputBufferSize = 4 * Block;
+        params.audioBufferSize = 4 * Block;
+        params.initialAudioParameters.airNoise = 1.0f;
+        params.initialAudioParameters.inputSampleNoise = 0.0f;
+        params.initialAudioParameters.dF_F_mix = 0.01f;
+        params.initialAudioParameters.convolution = 0.0f;
+        params.initialAudioParameters.volume = 0.75f;
+        params.initialAudioParameters.levelerMinGain = params.initialAudioParameters.levelerMaxGain = 1.0f;
+        synth.initialize(params);
+        const int16_t unitImpulse = INT16_MAX;
+        synth.initializeImpulseResponse(&unitImpulse, 1, 1.0f, 0);
+        synth.initializeImpulseResponse(&unitImpulse, 1, 1.0f, 1);
+    };
+
+    Synthesizer intSynth, floatFullSynth, floatChunkSynth;
+    makeSynth(intSynth);
+    makeSynth(floatFullSynth);
+    makeSynth(floatChunkSynth);
+
+    std::vector<int16_t> discard(4 * Block);
+    intSynth.readAudioOutput(4 * Block, discard.data());
+
+    std::vector<int16_t> intOut;
+    std::vector<float> floatFullOut;
+    std::vector<float> floatChunkOut;
+
+    for (int b = 0; b < 4; ++b) {
+        for (int j = 0; j < Block; ++j) {
+            const int sampleIndex = b * Block + j;
+            const double input[2] = {
+                400.0 * std::sin(2.0 * 3.14159265 * 180.0 * sampleIndex / Rate),
+                300.0 * std::sin(2.0 * 3.14159265 * 260.0 * sampleIndex / Rate)
+            };
+            intSynth.writeInput(input);
+            floatFullSynth.writeInput(input);
+            floatChunkSynth.writeInput(input);
+        }
+
+        intSynth.endInputBlock();
+        intSynth.renderAudio();
+        const int intAvailable = static_cast<int>(intSynth.m_audioBuffer.size());
+        const size_t intOffset = intOut.size();
+        intOut.resize(intOffset + intAvailable);
+        intOut.resize(intOffset + intSynth.readAudioOutput(intAvailable, intOut.data() + intOffset));
+
+        floatFullSynth.endInputBlock();
+        const int available = floatFullSynth.availableInputSamples();
+        const size_t floatOffset = floatFullOut.size();
+        floatFullOut.resize(floatOffset + available);
+        ASSERT_EQ(floatFullSynth.renderAudioFloat(floatFullOut.data() + floatOffset, available), available);
+
+        floatChunkSynth.endInputBlock();
+        float chunk[17];
+        while (int got = floatChunkSynth.renderAudioFloat(chunk, 17)) {
+            floatChunkOut.insert(floatChunkOut.end(), chunk, chunk + got);
+        }
+        EXPECT_EQ(floatChunkSynth.availableInputSamples(), 0);
+        EXPECT_EQ(floatChunkSynth.renderAudioFloat(chunk, 17), 0);
+    }
+
+    ASSERT_EQ(floatFullOut.size(), intOut.size());
+    ASSERT_FALSE(floatFullOut.empty());
+    EXPECT_EQ(floatChunkOut, floatFullOut);
+
+    for (size_t i = 0; i < intOut.size(); ++i) {
+        EXPECT_EQ(std::lround(floatFullOut[i]), static_cast<long>(intOut[i])) << "at sample " << i;
+    }
+
+    intSynth.destroy();
+    floatFullSynth.destroy();
+    floatChunkSynth.destroy();
 }
