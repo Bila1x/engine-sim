@@ -283,38 +283,50 @@ int Synthesizer::availableInputSamples() const {
 }
 
 int Synthesizer::renderAudioFloat(float *output, int maxSamples) {
-    if (output == nullptr || maxSamples <= 0 || m_inputChannelCount == 0) {
+    if (output == nullptr) {
         return 0;
     }
 
-    AudioParameters params;
-    int n = 0;
+    const InputBlock block = takeInput(maxSamples);
+    renderInput(block, output);
+    return block.samples;
+}
+
+Synthesizer::InputBlock Synthesizer::takeInput(int maxSamples) {
+    InputBlock block;
+    if (maxSamples <= 0 || m_inputChannelCount == 0) {
+        return block;
+    }
+
     {
         std::lock_guard<std::mutex> lk0(m_lock0);
-        n = std::min(
+        block.samples = std::min(
             maxSamples,
             std::min(m_inputBufferSize, static_cast<int>(m_inputChannels[0].data.size())));
 
-        if (n > 0) {
+        if (block.samples > 0) {
             for (int i = 0; i < m_inputChannelCount; ++i) {
-                m_inputChannels[i].data.readAndRemove(n, m_inputChannels[i].transferBuffer);
+                m_inputChannels[i].data.readAndRemove(block.samples, m_inputChannels[i].transferBuffer);
             }
         }
 
-        params = m_audioParameters;
+        block.parameters = m_audioParameters;
         m_processed = true;
     }
 
-    if (n > 0) {
-        applyFilterParameters(params);
+    m_cv0.notify_one();
+    return block;
+}
 
-        for (int i = 0; i < n; ++i) {
-            output[i] = renderSample(i, params) * params.volume;
-        }
+void Synthesizer::renderInput(const InputBlock &block, float *output) {
+    if (block.samples <= 0) {
+        return;
     }
 
-    m_cv0.notify_one();
-    return n;
+    applyFilterParameters(block.parameters);
+    for (int i = 0; i < block.samples; ++i) {
+        output[i] = renderSample(i, block.parameters) * block.parameters.volume;
+    }
 }
 
 double Synthesizer::getLatency() const {

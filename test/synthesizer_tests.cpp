@@ -561,3 +561,62 @@ TEST(SynthesizerTests, FloatOutputMatchesUnleveledInt16AndSupportsChunkedReads) 
     floatFullSynth.destroy();
     floatChunkSynth.destroy();
 }
+
+// Rendering may overlap with writing the next block. The simulator chooses its number of steps by
+// the latency, so that mustn't depend on how far the rendering is either.
+TEST(SynthesizerTests, TakenInputRendersTheSameWhileMoreIsWritten) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+    constexpr int Blocks = 40;
+
+    const auto render = [&](bool overlap, std::vector<double> &latencies) {
+        Synthesizer::Parameters params;
+        params.inputChannelCount = 2;
+        params.audioSampleRate = params.inputSampleRate = Rate;
+        params.inputBufferSize = 4 * Block; // Wraps around many times
+        params.audioBufferSize = 4 * Block;
+
+        Synthesizer synth;
+        synth.initialize(params);
+        const int16_t response[] = { INT16_MAX, 8000, -4000 };
+        for (int i = 0; i < 2; ++i) synth.initializeImpulseResponse(response, 3, 1.0f, i);
+
+        std::vector<float> output(Blocks * Block);
+        size_t rendered = 0;
+        std::thread renderer;
+        for (int b = 0; b < Blocks; ++b) {
+            for (int j = 0; j < Block; ++j) {
+                const double t = double(b * Block + j) / Rate;
+                const double input[2] = { 400 * std::sin(1100 * t), 300 * std::sin(1600 * t) };
+                synth.writeInput(input);
+            }
+            synth.endInputBlock();
+            latencies.push_back(synth.getLatency());
+
+            if (renderer.joinable()) renderer.join();
+            float *target = output.data() + rendered;
+            const int space = static_cast<int>(output.size() - rendered);
+            if (overlap) {
+                const Synthesizer::InputBlock block = synth.takeInput(space);
+                rendered += block.samples;
+                renderer = std::thread([&synth, block, target] { synth.renderInput(block, target); });
+            }
+            else {
+                rendered += synth.renderAudioFloat(target, space);
+            }
+        }
+
+        if (renderer.joinable()) renderer.join();
+        synth.destroy();
+        output.resize(rendered);
+        return output;
+    };
+
+    std::vector<double> latencies, overlappedLatencies;
+    const std::vector<float> expected = render(false, latencies);
+    const std::vector<float> overlapped = render(true, overlappedLatencies);
+
+    ASSERT_GT(expected.size(), size_t((Blocks - 1) * Block));
+    EXPECT_EQ(overlapped, expected);
+    EXPECT_EQ(overlappedLatencies, latencies);
+}
