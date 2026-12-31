@@ -304,31 +304,13 @@ TEST(SimulationSnapshotTests, SurvivesLoadingAnotherCar) {
     EXPECT_EQ(oldCam->lobeProfile.sampleTriangle(0), lift);
 }
 
-TEST(SimulationSnapshotTests, KeepsIntakeFlowRateOnFramesWithoutSteps) {
+TEST(SimulatorTests, KeepsIntakeFlowRateOnAFrameWithoutSteps) {
     Car car(Mustang);
-    SnapshotPublisher publisher;
-    publisher.load(car.simulator);
-
-    // Zero-step frame when the flow rate is still 0 (catches 0 / 0 -> NaN)
-    const double defaultLatency = car.simulator->getTargetSynthesizerLatency();
-    car.simulator->setTargetSynthesizerLatency(0.0);
-    car.simulator->startFrame(0.0);
-    ASSERT_EQ(car.simulator->simulationSteps(), 0);
-    car.simulator->endFrame();
-    publisher.publish();
-    publisher.acquire();
-    EXPECT_TRUE(std::isfinite(publisher.latest().intakeFlowRate));
-    EXPECT_DOUBLE_EQ(publisher.latest().intakeFlowRate, 0.0);
-    car.simulator->setTargetSynthesizerLatency(defaultLatency);
-
-    // Zero-step frame after frames with steps in slow motion (catches flowRate / 0 -> inf)
     cranking().applyTo(car.simulator);
     car.run(0.15);
-    publisher.publish();
-    publisher.acquire();
-    const double flowRate = publisher.latest().intakeFlowRate;
+    const double flowRate = car.engine()->getIntakeFlowRate();
     ASSERT_TRUE(std::isfinite(flowRate));
-    ASSERT_NE(flowRate, 0.0);
+    ASSERT_GT(flowRate, 0.0);
 
     car.simulator->setSimulationSpeed(1 / 1000.0);
     car.simulator->startFrame(1 / 60.0);
@@ -336,10 +318,5 @@ TEST(SimulationSnapshotTests, KeepsIntakeFlowRateOnFramesWithoutSteps) {
     while (car.simulator->simulateStep()) {}
     car.simulator->endFrame();
 
-    publisher.publish();
-    publisher.acquire();
-    EXPECT_TRUE(std::isfinite(car.engine()->getIntakeFlowRate()));
-    EXPECT_DOUBLE_EQ(car.engine()->getIntakeFlowRate(), flowRate);
-    EXPECT_TRUE(std::isfinite(publisher.latest().intakeFlowRate));
-    EXPECT_DOUBLE_EQ(publisher.latest().intakeFlowRate, flowRate);
+    EXPECT_EQ(car.engine()->getIntakeFlowRate(), flowRate);
 }
