@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "../include/combustion_chamber.h"
+#include "../include/cylinder_bank.h"
+#include "loaded_car.h"
 
 #include <cmath>
 #include <vector>
@@ -42,4 +44,31 @@ TEST(CombustionChamberTests, PulsesVaryAsMuchAsAsked) {
     EXPECT_NEAR(mean, 1.0, 0.001);
     EXPECT_NEAR(std::sqrt(variance / strength.size()), variation, 0.05 * variation);
     EXPECT_NEAR(covariance / variance, 2 / std::exp(1.0), 0.03); // Smoothed once, it would be 1 / e
+}
+
+TEST(CombustionChamberTests, VolumeUpdatesOnStepAndStaysLiveOnQuery) {
+    Car car(Mustang);
+    cranking().applyTo(car.simulator);
+    car.run(0.05);
+
+    CombustionChamber *chamber = car.engine()->getChamber(0);
+    const double initialVolume = chamber->getVolume();
+    EXPECT_NEAR(chamber->m_system.volume(), initialVolume, 1e-12);
+
+    // Moving the piston immediately changes getVolume() before update() is called
+    Piston *piston = chamber->getPiston();
+    CylinderBank *bank = chamber->getCylinderHead()->getCylinderBank();
+    piston->m_body.p_x += 0.005 * bank->getDx();
+    piston->m_body.p_y += 0.005 * bank->getDy();
+
+    const double movedVolume = chamber->getVolume();
+    EXPECT_NE(movedVolume, initialVolume);
+
+    // update() syncs the chamber's volume and subsequent flow() stays finite
+    chamber->update(1.0 / 10000.0);
+    EXPECT_NEAR(chamber->m_system.volume(), movedVolume, 1e-12);
+
+    chamber->flow(1.0 / 80000.0);
+    EXPECT_TRUE(std::isfinite(chamber->m_system.pressure()));
+    EXPECT_TRUE(std::isfinite(chamber->m_system.temperature()));
 }

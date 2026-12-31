@@ -180,6 +180,29 @@ double GasSystem::k_carb(double flowRateScfm) {
     );
 }
 
+namespace {
+
+// Chebyshev polynomial for Q(u) = (1 - (1 - u)^(5/7)) / u on u in [0, 0.472],
+// covering unchoked pressure ratios p_ratio = 1 - u in [0.528, 1.0] for diatomic gas
+// (degreesOfFreedom == 5, hcr == 1.4, chokedFlowLimit ~= 0.52828).
+// Computing s = 1 - u * Q(u) and s - p_ratio = u * (1 - Q(u)) is exact at p_ratio == 1
+// and keeps relative flowRate error below 2e-8 across the full interval.
+inline double unchokedFlowTermDof5(double p_ratio) {
+    const double u = 1.0 - p_ratio;
+    const double u2 = u * u;
+    const double even =
+        ((-0.030727657466346137 * u2 + 0.012017900988206041) * u2 + 0.043697836756740244) * u2
+        + 0.7142857114174187;
+    const double odd =
+        ((0.045153650003149623 * u2 + 0.030019838455372257) * u2 + 0.02554701784708735) * u2
+        + 0.10204159170651814;
+    const double q = even + u * odd;
+    const double s = 1.0 - u * q;
+    return 7.0 * s * (u * (1.0 - q));
+}
+
+} /* namespace */
+
 double GasSystem::flowRate(
     double k_flow,
     double P0,
@@ -216,10 +239,14 @@ double GasSystem::flowRate(
         flowRate /= std::sqrt(constants::R * T_0);
     }
     else {
-        const double s = std::pow(p_ratio, 1 / hcr);
-
-        flowRate = (2 * hcr) / (hcr - 1);
-        flowRate *= s * (s - p_ratio);
+        if (hcr == heatCapacityRatio(5) && p_ratio >= 0.528 && p_ratio <= 1.0) {
+            flowRate = unchokedFlowTermDof5(p_ratio);
+        }
+        else {
+            const double s = std::pow(p_ratio, 1 / hcr);
+            flowRate = (2 * hcr) / (hcr - 1);
+            flowRate *= s * (s - p_ratio);
+        }
         flowRate = std::sqrt(std::fmax(flowRate, 0.0) / (constants::R * T_0));
     }
 
@@ -259,23 +286,29 @@ double GasSystem::gainN(double dn, double E_k_per_mol, const Mix &mix) {
 }
 
 void GasSystem::dissipateExcessVelocity() {
-    const double v_x = velocity_x();
-    const double v_y = velocity_y();
-    const double v_squared = v_x * v_x + v_y * v_y;
-    const double c = this->c();
-    const double c_squared = c * c;
-
-    if (c_squared >= v_squared || v_squared == 0) {
+    if (m_state.momentum[0] == 0 && m_state.momentum[1] == 0) {
         return;
     }
 
-    const double k_squared = c_squared / v_squared;
+    const double v_x = velocity_x();
+    const double v_y = velocity_y();
+    const double v_squared = v_x * v_x + v_y * v_y;
+    if (v_squared == 0) {
+        return;
+    }
+
+    const double c_sq = c_squared();
+    if (c_sq >= v_squared) {
+        return;
+    }
+
+    const double k_squared = c_sq / v_squared;
     const double k = std::sqrt(k_squared);
 
     m_state.momentum[0] *= k;
     m_state.momentum[1] *= k;
 
-    m_state.E_k += 0.5 * mass() * (v_squared - c_squared);
+    m_state.E_k += 0.5 * mass() * (v_squared - c_sq);
 
     if (m_state.E_k < 0) m_state.E_k = 0;
 }
@@ -363,6 +396,8 @@ void GasSystem::matchEndVelocity(double dt, double endVelocity, double strength)
 }
 
 double GasSystem::flow(const FlowParameters &params) {
+    if (params.k_flow == 0) return 0;
+
     GasSystem *source = nullptr, *sink = nullptr;
     double sourcePressure = 0, sinkPressure = 0;
     double dx, dy;
@@ -541,6 +576,8 @@ double GasSystem::flow(const FlowParameters &params) {
 }
 
 double GasSystem::flow(double k_flow, double dt, double P_env, double T_env, const Mix &mix) {
+    if (k_flow == 0) return 0;
+
     const double maxFlow = pressureEquilibriumMaxFlow(P_env, T_env);
     double flow = dt * flowRate(
         k_flow,

@@ -102,6 +102,7 @@ class GasSystem {
         inline double totalEnergy() const;
         inline double bulkKineticEnergy() const;
         inline double c() const;
+        inline double c_squared() const;
         inline double dynamicPressure(double dx, double dy) const;
         inline double mass() const;
         inline double pressure() const;
@@ -171,15 +172,15 @@ inline double GasSystem::kineticEnergy(double n) const {
     return (kineticEnergy() / this->n()) * n;
 }
 
+inline double GasSystem::c_squared() const {
+    if (n() == 0 || kineticEnergy() == 0 || volume() == 0) return 0;
+
+    return (kineticEnergy() * heatCapacityRatio()) / (0.5 * m_degreesOfFreedom * mass());
+}
+
 inline double GasSystem::c() const {
-    if (n() == 0 || kineticEnergy() == 0) return 0;
-
-    const double hcr = heatCapacityRatio();
-    const double staticPressure = pressure();
-    const double density = approximateDensity();
-    const double c = std::sqrt(staticPressure * hcr / density);
-
-    return c;
+    const double c_sq = c_squared();
+    return (c_sq > 0) ? std::sqrt(c_sq) : 0;
 }
 
 inline double GasSystem::totalEnergy() const {
