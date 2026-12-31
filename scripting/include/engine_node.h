@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -70,13 +69,15 @@ namespace es_script {
                 cylinderCount += bank->getCylinderCount();
             }
 
-            std::set<ExhaustSystemNode *> exhaustSystems;
-            std::set<IntakeNode *> intakes;
+            // In the order that the cylinders name them. An exhaust's index picks its noise, so it
+            // must not depend on where the nodes are in memory.
+            std::vector<ExhaustSystemNode *> exhaustSystems;
+            std::vector<IntakeNode *> intakes;
             for (const CylinderBankNode *bank : m_cylinderBanks) {
                 const int n = bank->getCylinderCount();
                 for (int i = 0; i < n; ++i) {
-                    exhaustSystems.insert(bank->getCylinder(i).exhaust);
-                    intakes.insert(bank->getCylinder(i).intake);
+                    addOnce(exhaustSystems, bank->getCylinder(i).exhaust);
+                    addOnce(intakes, bank->getCylinder(i).intake);
                 }
             }
 
@@ -112,14 +113,6 @@ namespace es_script {
                 int i = 0;
                 for (const CylinderBankNode *bank : m_cylinderBanks) {
                     context.addHead(bank->getCylinderHead(), engine->getHead(i++));
-                }
-            }
-
-            for (const CylinderBankNode *bank : m_cylinderBanks) {
-                const int n = bank->getCylinderCount();
-                for (int i = 0; i < n; ++i) {
-                    exhaustSystems.insert(bank->getCylinder(i).exhaust);
-                    intakes.insert(bank->getCylinder(i).intake);
                 }
             }
 
@@ -192,6 +185,13 @@ namespace es_script {
         }
 
     protected:
+        template <typename T_Node>
+        static void addOnce(std::vector<T_Node *> &nodes, T_Node *node) {
+            if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) {
+                nodes.push_back(node);
+            }
+        }
+
         bool hasEveryBankOf(const IgnitionModuleNode &ignitionModule) const {
             for (const IgnitionModuleNode::Post &post : ignitionModule.getPosts()) {
                 for (const IgnitionWireNode::Connection &connection : post.wire->getConnections()) {

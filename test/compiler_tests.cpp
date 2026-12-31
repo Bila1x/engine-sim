@@ -32,16 +32,22 @@ es_script::Compiler::Output run(const std::string &source, std::string *problems
     return output;
 }
 
-// The Mustang's script with this part of it replaced
-std::string mustangWith(const std::string &part, const std::string &replacement) {
-    std::ifstream file(ENGINE_SIM_TEST_ROOT "/cars/s197-mustang/v6.mr");
-    std::string source{ std::istreambuf_iterator<char>(file), {} };
-
+std::string replace(std::string source, const std::string &part, const std::string &replacement) {
     const size_t at = source.find(part);
     EXPECT_NE(at, std::string::npos) << part;
     if (at != std::string::npos) source.replace(at, part.size(), replacement);
 
     return source;
+}
+
+std::string mustang() {
+    std::ifstream file(ENGINE_SIM_TEST_ROOT "/cars/s197-mustang/v6.mr");
+    return { std::istreambuf_iterator<char>(file), {} };
+}
+
+// The Mustang's script with this part of it replaced
+std::string mustangWith(const std::string &part, const std::string &replacement) {
+    return replace(mustang(), part, replacement);
 }
 
 // The problems logged for the Mustang without this part of its script. Its engine must not be built.
@@ -141,4 +147,42 @@ TEST(CompilerTests, SharedManifoldVolumeEvensOutThePorts) {
     ASSERT_NE(shared.engine, nullptr);
     EXPECT_DOUBLE_EQ(portVolume(shared, 0), portVolume(shared, 2));
     EXPECT_DOUBLE_EQ(portVolume(shared, 2), portVolume(separate, 2));
+}
+
+// The order picks each exhaust's noise, so the sound only repeats if it doesn't depend on where the
+// nodes happen to be in memory. That changes from one load to the next.
+TEST(CompilerTests, OrdersExhaustsAndIntakesAsTheCylindersNameThem) {
+    // An exhaust and an intake of its own for each cylinder but the last, which shares the first's
+    std::string source = mustang();
+    std::string parts;
+    for (int i = 0; i < 6; ++i) {
+        const std::string number = std::to_string(i % 5);
+        source = replace(
+            source,
+            std::string("intake: intake,\n            exhaust_system: exhaust_") + (i < 3 ? "r," : "l,"),
+            "intake: intake_" + number + ",\n            exhaust_system: exhaust_" + number + ",");
+        if (i == 5) break;
+
+        const std::string length = std::to_string(10 + i) + ".0 * units.inch";
+        parts += "    intake intake_" + number + "(runner_length: " + length + ")\n";
+        parts += "    exhaust_system exhaust_" + number
+            + "(es_params, length: " + length + ", impulse_response: stock_exhaust)\n";
+    }
+    const std::string next = "    cylinder_bank_parameters bank_params(";
+    source = replace(source, next, parts + next);
+
+    for (int load = 1; load <= 3; ++load) {
+        const auto output = run(source + "\nmain()\n");
+        ASSERT_NE(output.engine, nullptr);
+        ASSERT_EQ(output.engine->getExhaustSystemCount(), 5);
+        ASSERT_EQ(output.engine->getIntakeCount(), 5);
+
+        for (int i = 0; i < 5; ++i) {
+            const double length = units::distance(10.0 + i, units::inch);
+            EXPECT_NEAR(output.engine->getExhaustSystem(i)->getLength(), length, 1e-9)
+                << "exhaust " << i << ", load " << load;
+            EXPECT_NEAR(output.engine->getIntake(i)->getRunnerLength(), length, 1e-9)
+                << "intake " << i << ", load " << load;
+        }
+    }
 }
