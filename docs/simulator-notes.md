@@ -104,14 +104,19 @@ engine sounds right.
 
 ## Desktop app
 
-- One thread simulates, feeds the sound and draws. Each frame simulates 1 / average fps, and
-  at least 30 fps is assumed: below that, time slows down and the sound gets gaps. So
-  `RT/DT` has to stay well under 100 to leave room for drawing.
-- **The UI never touches the simulator.** It draws `getSnapshot()`, a copy published once per frame
+- `SimulationThread` simulates, feeds the sound and publishes a snapshot 60 times a second, by the
+  clock; the main thread handles the window, input and drawing. A slow frame costs neither time nor
+  sound. A tick simulates at most 1/30 s: a computer that can't keep up slows time down and leaves
+  gaps in the sound, so `RT/DT` still has to stay under 100.
+- **The UI never touches the simulator.** It draws `getSnapshot()`, a copy taken once per frame
   (`include/simulation_snapshot.h`), and input writes to `m_controls`
-  (`include/simulation_controls.h`), applied before simulating. Something new to show or to set
+  (`include/simulation_controls.h`), applied at the next tick. Something new to show or to set
   needs a field there. Don't use a pointer into a snapshot after its frame: the oscilloscopes set
   theirs again in every `render()`.
+- To replace the simulator or its engine, stop the thread first, as `reloadScript()` does.
+- `SimulationThreadTests.KeepsUp...` needs physics to run in about real time. It fails on a computer
+  that is too slow or busy (`RT/DT` near 120 or more), and under ThreadSanitizer: look for its
+  warnings instead. The container of `./sim` has no runtime for it; GCC's `libtsan` works.
 - The Mustang measured 83 to 96 on a Core Ultra laptop held at 1.7 GHz by power saving, at
   25 to 33 fps, before it used the `exhaust_system` settings from `limit_port_flow` on. Those take
   5 to 7% longer, so it may pass 100 there now. Compiler flags made no difference.

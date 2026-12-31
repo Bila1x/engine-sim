@@ -1,81 +1,12 @@
 #include <gtest/gtest.h>
 
-#include "../include/car_list.h"
+#include "loaded_car.h"
+
 #include "../include/simulation_controls.h"
 #include "../include/simulation_snapshot.h"
-#include "../include/simulator.h"
-#include "../scripting/include/compiler.h"
 
-#include <cstdio>
-#include <fstream>
 #include <memory>
-#include <sstream>
-#include <stdexcept>
 #include <string>
-
-namespace {
-
-constexpr const char *Mustang = ENGINE_SIM_TEST_ROOT "/cars/s197-mustang/v6.mr";
-constexpr const char *Radial = ENGINE_SIM_TEST_ROOT "/assets/engines/atg-video-2/09_radial_9.mr";
-constexpr const char *GmLs = ENGINE_SIM_TEST_ROOT "/assets/engines/atg-video-2/07_gm_ls.mr";
-
-// A loaded car, as the app sets it up, but without sound
-class Car {
-    public:
-        explicit Car(const std::string &script) {
-            const std::string path = "simulation_snapshot_test.mr";
-            std::ofstream(path) << CarList::mainScript(script);
-
-            es_script::Compiler compiler;
-            compiler.initialize({ ENGINE_SIM_TEST_ROOT "/es" });
-            std::ostringstream log;
-            if (compiler.compile(path, log)) m_output = compiler.execute(log);
-            compiler.destroy();
-            std::remove(path.c_str());
-
-            if (m_output.engine == nullptr) throw std::runtime_error(log.str());
-
-            simulator = m_output.engine->createSimulator(m_output.vehicle, m_output.transmission);
-            m_output.engine->calculateDisplacement();
-        }
-
-        ~Car() {
-            simulator->releaseSimulation();
-            delete simulator;
-            delete m_output.vehicle;
-            delete m_output.transmission;
-            m_output.engine->destroy();
-            delete m_output.engine;
-        }
-
-        void run(double seconds, SimulationTelemetry *telemetry = nullptr) {
-            constexpr double Frame = 1 / 60.0;
-            for (double t = 0; t < seconds; t += Frame) {
-                simulator->startFrame(Frame);
-                while (simulator->simulateStep()) {
-                    if (telemetry != nullptr) telemetry->sampleStep(simulator);
-                }
-                simulator->endFrame();
-            }
-        }
-
-        Engine *engine() const { return m_output.engine; }
-
-        Simulator *simulator;
-
-    private:
-        es_script::Compiler::Output m_output;
-};
-
-SimulationControls cranking() {
-    SimulationControls controls;
-    controls.ignitionEnabled = true;
-    controls.starterEnabled = true;
-    controls.speedControl = 0.2;
-    return controls;
-}
-
-} /* namespace */
 
 TEST(ScopeTraceTests, KeepsTheLastPointsOldestFirst) {
     ScopeTrace trace(3, 0, 10, 0, 10);
@@ -139,6 +70,7 @@ TEST(SimulationControlsTests, ReachTheSimulatorOnlyWhenApplied) {
 
     controls.applyTo(car.simulator);
     publisher.publish();
+    publisher.acquire();
 
     const SimulationSnapshot &snapshot = publisher.latest();
     EXPECT_EQ(snapshot.speedControl, 0.4);
@@ -221,6 +153,7 @@ TEST(SimulationSnapshotTests, HoldsTheStateAtTheTimeOfPublishing) {
     car.run(0.3);
     for (int i = 0; i < 100 && car.engine()->getHead(1)->intakeValveLift(0) <= 0; ++i) car.run(0.01);
     publisher.publish();
+    publisher.acquire();
 
     const SimulationSnapshot &snapshot = publisher.latest();
     const double angle = car.engine()->getCrankshaft(0)->m_body.theta;
@@ -240,10 +173,16 @@ TEST(SimulationSnapshotTests, HoldsTheStateAtTheTimeOfPublishing) {
     EXPECT_EQ(snapshot.cylinders[3].intakeValveLift, lift); // The first cylinder of the second bank
     EXPECT_EQ(snapshot.rpm, rpm);
 
-    // The next one goes into the other buffer
-    publisher.publish();
-    EXPECT_EQ(snapshot.crankshafts[0].theta, angle);
-    EXPECT_NE(publisher.latest().crankshafts[0].theta, angle);
+    // However many follow, the reader's stays as it is until it takes another
+    for (int i = 0; i < 4; ++i) {
+        publisher.publish();
+        EXPECT_EQ(snapshot.crankshafts[0].theta, angle);
+    }
+
+    EXPECT_TRUE(publisher.acquire());
+    EXPECT_EQ(publisher.latest().crankshafts[0].theta, car.engine()->getCrankshaft(0)->m_body.theta);
+    EXPECT_FALSE(publisher.acquire()); // Nothing newer
+    EXPECT_EQ(publisher.latest().crankshafts[0].theta, car.engine()->getCrankshaft(0)->m_body.theta);
 }
 
 TEST(SimulationSnapshotTests, PlacesPointsOfABodyInTheWorld) {
@@ -258,8 +197,9 @@ TEST(SimulationSnapshotTests, PlacesPointsOfABodyInTheWorld) {
     EXPECT_NEAR(y, 23, 1e-9);
 }
 
-// A flame can come and go between two frames. The ignition lights must still show it, once.
-TEST(SimulationSnapshotTests, ReportsAFlameThatWentOutBeforePublishing) {
+// A flame can come and go between two frames, or in a snapshot that the UI was too slow to take.
+// The ignition lights must still show it, once.
+TEST(SimulationSnapshotTests, ReportsAFlameThatWentOutBeforeTheReaderLooked) {
     Car car(Mustang);
     SnapshotPublisher publisher;
     publisher.load(car.simulator);
@@ -271,12 +211,37 @@ TEST(SimulationSnapshotTests, ReportsAFlameThatWentOutBeforePublishing) {
     for (int i = 0; i < 300 && chamber->isLit(); ++i) car.run(0.01);
     ASSERT_FALSE(chamber->isLit());
 
-    publisher.publish();
+    for (int i = 0; i < 3; ++i) publisher.publish();
+    publisher.acquire();
     EXPECT_FALSE(publisher.latest().cylinders[0].lit);
     EXPECT_TRUE(publisher.latest().cylinders[0].litSinceLastSnapshot);
 
-    publisher.publish();
+    // A fast display draws the same snapshot again
+    publisher.acquire();
     EXPECT_FALSE(publisher.latest().cylinders[0].litSinceLastSnapshot);
+
+    publisher.publish();
+    publisher.acquire();
+    EXPECT_FALSE(publisher.latest().cylinders[0].litSinceLastSnapshot);
+}
+
+// In slow motion a flame burns across many frames, and a fast display draws each snapshot more than
+// once. The ignition lights must not flicker.
+TEST(SimulationSnapshotTests, KeepsReportingAFlameThatStillBurns) {
+    Car car(Mustang);
+    SnapshotPublisher publisher;
+    publisher.load(car.simulator);
+    cranking().applyTo(car.simulator);
+
+    CombustionChamber *chamber = car.engine()->getChamber(0);
+    for (int i = 0; i < 300 && !chamber->isLit(); ++i) car.run(0.01);
+    ASSERT_TRUE(chamber->isLit());
+
+    publisher.publish();
+    EXPECT_TRUE(publisher.acquire());
+    EXPECT_TRUE(publisher.latest().cylinders[0].litSinceLastSnapshot);
+    EXPECT_FALSE(publisher.acquire()); // The same one again
+    EXPECT_TRUE(publisher.latest().cylinders[0].litSinceLastSnapshot);
 }
 
 TEST(SimulationSnapshotTests, TracesEverySecondStep) {
@@ -292,6 +257,7 @@ TEST(SimulationSnapshotTests, TracesEverySecondStep) {
     EXPECT_EQ(publisher.latest().telemetry.intakeFlow.size(), 0); // Not published yet
 
     publisher.publish();
+    publisher.acquire();
     const SimulationTelemetry &telemetry = publisher.latest().telemetry;
     ASSERT_GT(steps, 100);
     EXPECT_EQ(telemetry.intakeFlow.size(), steps / 2);
@@ -310,6 +276,7 @@ TEST(SimulationSnapshotTests, SurvivesLoadingAnotherCar) {
     mustang->run(0.1, &publisher.telemetry());
     publisher.telemetry().addAudioLatencySample(1.0);
     publisher.publish();
+    publisher.acquire();
 
     const std::shared_ptr<const EngineDescription> oldEngine = publisher.latest().engine;
     const std::shared_ptr<const CamDescription> oldCam = publisher.latest().heads[0].intakeCam;

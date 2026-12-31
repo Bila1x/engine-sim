@@ -187,6 +187,8 @@ void Synthesizer::waitProcessed() {
 }
 
 void Synthesizer::writeInput(const double *data) {
+    std::lock_guard<std::mutex> lock(m_lock0); // The rendering thread reads the same buffers
+
     m_inputWriteOffset += (double)m_audioSampleRate / m_inputSampleRate;
     if (m_inputWriteOffset >= (double)m_inputBufferSize) {
         m_inputWriteOffset -= (double)m_inputBufferSize;
@@ -267,7 +269,12 @@ void Synthesizer::renderAudio() {
     applyFilterParameters(params);
 
     for (int i = 0; i < n; ++i) {
-        m_audioBuffer.write(quantizeSample(renderSample(i, params), params));
+        const float signal = renderSample(i, params);
+
+        // Other threads read this buffer and the leveler. One sample at a time, so that they
+        // don't have to wait for the whole block.
+        std::lock_guard<std::mutex> lock(m_lock0);
+        m_audioBuffer.write(quantizeSample(signal, params));
     }
 
     m_cv0.notify_one();

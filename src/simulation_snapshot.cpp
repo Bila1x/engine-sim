@@ -6,6 +6,7 @@
 #include "../include/units.h"
 
 #include <cmath>
+#include <utility>
 
 EngineDescription::EngineDescription(Engine *engine, const Transmission &transmission) {
     name = engine->getName();
@@ -165,8 +166,26 @@ void SnapshotPublisher::load(Simulator *simulator) {
     m_engine = std::make_shared<EngineDescription>(simulator->getEngine(), *simulator->getTransmission());
     m_cams.clear(); // A new camshaft can have the address of an old one
     m_telemetry = SimulationTelemetry();
+    m_acquired = true; // What is left of the previous engine
 
     publish();
+    acquire();
+}
+
+bool SnapshotPublisher::acquire() {
+    std::lock_guard<std::mutex> lock(m_lock);
+    if (m_acquired) {
+        // Drawn before, so only flames that still burn count again
+        for (SimulationSnapshot::Cylinder &cylinder : m_snapshots[m_reading].cylinders) {
+            cylinder.litSinceLastSnapshot = cylinder.lit;
+        }
+
+        return false;
+    }
+
+    std::swap(m_reading, m_newest);
+    m_acquired = true;
+    return true;
 }
 
 void SnapshotPublisher::publish() {
@@ -174,8 +193,7 @@ void SnapshotPublisher::publish() {
         return SimulationSnapshot::Body{ body.p_x, body.p_y, body.theta };
     };
 
-    const int next = 1 - m_latest;
-    SimulationSnapshot &snapshot = m_snapshots[next];
+    SimulationSnapshot &snapshot = m_snapshots[m_filling];
     Engine *engine = m_simulator->getEngine();
 
     snapshot.engine = m_engine;
@@ -249,7 +267,17 @@ void SnapshotPublisher::publish() {
 
     snapshot.telemetry = m_telemetry;
 
-    m_latest = next;
+    std::lock_guard<std::mutex> lock(m_lock);
+    if (!m_acquired) {
+        // Nobody will see the one that this replaces, so pass on its flames
+        const SimulationSnapshot &missed = m_snapshots[m_newest];
+        for (size_t i = 0; i < snapshot.cylinders.size(); ++i) {
+            snapshot.cylinders[i].litSinceLastSnapshot |= missed.cylinders[i].litSinceLastSnapshot;
+        }
+    }
+
+    std::swap(m_filling, m_newest);
+    m_acquired = false;
 }
 
 std::shared_ptr<const CamDescription> SnapshotPublisher::describe(const Camshaft *camshaft) {

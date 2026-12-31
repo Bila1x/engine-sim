@@ -20,7 +20,6 @@
 
 #include "build_info.h"
 
-#include <chrono>
 #include <stdlib.h>
 #include <fstream>
 #include <sstream>
@@ -265,26 +264,11 @@ void EngineSimApplication::initialize() {
 #endif /* ATG_ENGINE_SIM_DISCORD_ENABLED */
 }
 
-void EngineSimApplication::process() {
-    const double avgFramerate = clamp(m_engine.GetAverageFramerate(), 30.0f, 1000.0f);
-    m_simulator->startFrame(1 / avgFramerate);
+void EngineSimApplication::startSimulation() {
+    m_simulationThread.start(m_simulator, &m_snapshots, m_controls, m_paused, [this] { feedAudio(); });
+}
 
-    auto proc_t0 = std::chrono::steady_clock::now();
-    const int iterationCount = m_simulator->getFrameIterationCount();
-    while (m_simulator->simulateStep()) {
-        m_snapshots.telemetry().sampleStep(m_simulator);
-    }
-
-    auto proc_t1 = std::chrono::steady_clock::now();
-
-    m_simulator->endFrame();
-
-    auto duration = proc_t1 - proc_t0;
-    if (iterationCount > 0) {
-        m_snapshots.telemetry().addTimePerTimestepSample(
-            (duration.count() / 1E9) / iterationCount);
-    }
-
+void EngineSimApplication::feedAudio() {
     const SampleOffset safeWritePosition = m_audioSource->GetCurrentWritePosition();
     const SampleOffset writePosition = m_audioBuffer.m_writePointer;
 
@@ -295,7 +279,7 @@ void EngineSimApplication::process() {
     SampleOffset currentLead = m_audioBuffer.offsetDelta(safeWritePosition, writePosition);
     SampleOffset newLead = m_audioBuffer.offsetDelta(safeWritePosition, targetWritePosition);
 
-    // The lead only ever shrinks between frames, so if it looks longer than what was written,
+    // The lead only ever shrinks between ticks, so if it looks longer than what was written,
     // playback has overtaken the write pointer
     if (currentLead > newLead + (SampleOffset)(44100 * 0.05)) {
         silenceAudio(0, 44100);
@@ -344,7 +328,7 @@ void EngineSimApplication::process() {
     }
 
     // The rest of the buffer still holds the previous second. Silence it, so that a late
-    // frame leaves a gap instead of repeating old sound.
+    // tick leaves a gap instead of repeating old sound.
     silenceAudio(
         m_audioBuffer.m_writePointer,
         m_audioBuffer.offsetDelta(m_audioBuffer.m_writePointer, m_audioSource->GetCurrentPosition()));
@@ -404,6 +388,8 @@ float EngineSimApplication::unitsToPixels(float units) const {
 }
 
 void EngineSimApplication::run() {
+    startSimulation();
+
     while (true) {
         // The previous frame showed that it is loading. The list only closes after the next key
         // presses are read, so that it also gets those made while the app was busy.
@@ -475,7 +461,8 @@ void EngineSimApplication::run() {
 
         processViewInput(m_engine.GetFrameLength());
         processEngineInput();
-        m_controls.applyTo(m_simulator);
+        m_simulationThread.setControls(m_controls, m_paused);
+        if (m_paused && processKeyDown(ysKey::Code::Right)) m_simulationThread.step();
 
         if (processKeyDown(ysKey::Code::Insert) &&
             m_engine.GetGameWindow()->IsActive()) {
@@ -491,11 +478,7 @@ void EngineSimApplication::run() {
             stopRecording();
         }
 
-        if (!m_paused || processKeyDown(ysKey::Code::Right)) {
-            process();
-        }
-
-        m_snapshots.publish();
+        m_snapshots.acquire();
 
         m_uiManager.update(m_engine.GetFrameLength());
 
@@ -512,6 +495,7 @@ void EngineSimApplication::run() {
         stopRecording();
     }
 
+    m_simulationThread.stop();
     m_simulator->endAudioRenderingThread();
 }
 
@@ -803,14 +787,15 @@ void EngineSimApplication::processCarListInput() {
 }
 
 bool EngineSimApplication::reloadScript(const std::string &carScript) {
+    m_simulationThread.stop();
     m_audioSource->SetMode(ysAudioSource::Mode::Stop);
     const bool loaded = loadScript(carScript);
     m_audioSource->SetMode(ysAudioSource::Mode::Loop);
+    startSimulation();
 
     if (loaded) m_carScript = carScript;
 
-    // Leave the time this took out of the average frame rate, which sets how much
-    // time each frame simulates
+    // Leave the time this took out of the average frame rate
     ysTimingSystem::Get()->Initialize();
 
     return loaded;
