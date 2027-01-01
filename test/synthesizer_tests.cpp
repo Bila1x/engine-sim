@@ -620,3 +620,64 @@ TEST(SynthesizerTests, TakenInputRendersTheSameWhileMoreIsWritten) {
     EXPECT_EQ(overlapped, expected);
     EXPECT_EQ(overlappedLatencies, latencies);
 }
+
+TEST(SynthesizerTests, GearWhineOffLeavesAudioBitIdentical) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+
+    const auto render = [](bool initGearWhine, bool enableGearWhine) {
+        Synthesizer::Parameters params;
+        params.inputChannelCount = 1;
+        params.audioSampleRate = params.inputSampleRate = Rate;
+        params.inputBufferSize = 4 * Block;
+        params.audioBufferSize = 4 * Block;
+        params.initialAudioParameters.gearWhineEnabled = enableGearWhine;
+        params.initialAudioParameters.gearWhineVolume = 1.0f;
+
+        Synthesizer synth;
+        synth.initialize(params);
+        const int16_t response[] = { INT16_MAX, 8000, -4000 };
+        synth.initializeImpulseResponse(response, 3, 0.01f, 0);
+        if (initGearWhine) {
+            GearWhine::Parameters gw;
+            gw.diffRatio = 3.31;
+            gw.gearCount = 2;
+            gw.gears[0].ratio = 3.75;
+            gw.gears[1].ratio = 2.19;
+            synth.initializeGearWhine(gw, 0.43f);
+        }
+
+        GearWhine::SampleInput dt;
+        dt.driveshaftHz = 32.0f;
+        dt.engineHz = 45.0f;
+        dt.clutchTorqueNm = 180.0f;
+        dt.clutch = 1.0f;
+        dt.throttle = 0.5f;
+        dt.gear = 1;
+
+        std::vector<float> out;
+        for (int b = 0; b < 6; ++b) {
+            for (int j = 0; j < Block; ++j) {
+                const double t = double(b * Block + j) / Rate;
+                const double sample = 5000.0 * std::sin(1100.0 * t);
+                synth.writeInput(&sample, &dt);
+            }
+            synth.endInputBlock();
+            const int n = synth.availableInputSamples();
+            const size_t off = out.size();
+            out.resize(off + n);
+            synth.renderAudioFloat(out.data() + off, n);
+        }
+
+        synth.destroy();
+        return out;
+    };
+
+    const std::vector<float> baseline = render(false, false);
+    const std::vector<float> whineOff = render(true, false);
+    const std::vector<float> whineOn = render(true, true);
+
+    ASSERT_FALSE(baseline.empty());
+    EXPECT_EQ(whineOff, baseline);
+    EXPECT_NE(whineOn, baseline);
+}

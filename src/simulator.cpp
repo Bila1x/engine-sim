@@ -211,6 +211,44 @@ void Simulator::initializeSynthesizer() {
     synthParams.inputChannelCount = m_engine->getExhaustSystemCount();
     synthParams.inputSampleRate = static_cast<float>(getSimulationFrequency());
     m_synthesizer.initialize(synthParams);
+
+    if (m_transmission != nullptr && m_vehicle != nullptr) {
+        GearWhine::Parameters gw;
+        gw.sampleRate = synthParams.audioSampleRate;
+        gw.headDriveTeeth = m_transmission->getHeadDriveTeeth();
+        gw.headDrivenTeeth = m_transmission->getHeadDrivenTeeth();
+        gw.gearboxGain = static_cast<float>(m_transmission->getWhineGain());
+        gw.diffRatio = m_vehicle->getDiffRatio();
+        gw.diffPinionTeeth = m_vehicle->getDiffPinionTeeth();
+        gw.diffRingTeeth = m_vehicle->getDiffRingTeeth();
+        gw.axleGain = static_cast<float>(m_vehicle->getAxleWhineGain());
+        gw.gearCount = std::min(m_transmission->getGearCount(), GearWhine::MaxGears);
+        for (int i = 0; i < gw.gearCount; ++i) {
+            gw.gears[i].ratio = m_transmission->getGearRatio(i);
+            gw.gears[i].driveTeeth = m_transmission->getGearDriveTeeth(i);
+            gw.gears[i].drivenTeeth = m_transmission->getGearDrivenTeeth(i);
+            gw.gears[i].whineGain = static_cast<float>(m_transmission->getGearWhineGain(i));
+        }
+
+        double pipeScale = 0.0;
+        const int cylinderCount = m_engine->getCylinderCount();
+        for (int i = 0; i < cylinderCount; ++i) {
+            Piston *piston = m_engine->getPiston(i);
+            CylinderBank *bank = piston->getCylinderBank();
+            CylinderHead *head = m_engine->getHead(bank->getIndex());
+            ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
+            const double len =
+                head->getHeaderPrimaryLength(piston->getCylinderIndex())
+                + exhaust->getLength();
+            if (len > 1e-6) {
+                pipeScale += head->getSoundAttenuation(piston->getCylinderIndex())
+                    * exhaust->getAudioVolume() / (len * len);
+            }
+        }
+        if (cylinderCount > 0) pipeScale /= cylinderCount;
+
+        m_synthesizer.initializeGearWhine(gw, static_cast<float>(pipeScale));
+    }
 }
 
 void Simulator::simulateStep_() {

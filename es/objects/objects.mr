@@ -628,11 +628,17 @@ public node vehicle => __engine_sim__vehicle {
     input diff_ratio [float]: 3.42;
     input tire_radius [float]: 10 * units.inch;
     input rolling_resistance [float]: 2000;
+    input diff_pinion_teeth [int]: 0;
+    input diff_ring_teeth [int]: 0;
+    input axle_whine_gain [float]: 1.0;
 
     alias output __out [vehicle_channel];
 }
 
 public node transmission => __engine_sim__transmission {
     input max_clutch_torque [float]: 1000 * units.lb_ft;
+    input head_drive_teeth [int]: 0;
+    input head_driven_teeth [int]: 0;
+    input whine_gain [float]: 1.0;
     alias output __out [transmission_channel];
 }

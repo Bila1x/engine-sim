@@ -485,6 +485,9 @@ namespace es_script {
         virtual void registerInputs() {
             addInput("ratio", &m_ratio, InputTarget::Type::Object);
             addInput("transmission", &m_transmission, InputTarget::Type::Object);
+            addInput("drive_teeth", &m_driveTeeth);
+            addInput("driven_teeth", &m_drivenTeeth);
+            addInput("whine_gain", &m_whineGain);
 
             Node::registerInputs();
         }
@@ -492,11 +495,14 @@ namespace es_script {
         virtual void _evaluate() {
             readAllInputs();
 
-            m_transmission->addGear(m_ratio);
+            m_transmission->addGear(m_ratio, m_driveTeeth, m_drivenTeeth, m_whineGain);
         }
 
     protected:
         double m_ratio = 1.0;
+        int m_driveTeeth = 0;
+        int m_drivenTeeth = 0;
+        double m_whineGain = 1.0;
         TransmissionNode *m_transmission = nullptr;
     };
 

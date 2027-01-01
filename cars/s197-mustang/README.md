@@ -12,11 +12,24 @@
 | Torque, power | 240 lb-ft @ 3500, 210 hp @ 5300 | [Mustang Specs](http://www.mustangspecs.com/2007-mustang-engine-244-v6/) |
 | Redline | 6100 rpm (modelled as 6000, cut at 6250) | Steeda |
 | Gears, axle | 3.75 2.19 1.41 1.00 0.72, 3.31 | [The Mustang Source](https://themustangsource.com/forums/f670/gear-ratio-472181) |
+| Axle teeth (Ford 7.5") | 43 ring / 13 pinion (3.308) | Yukon Gear (`YG F7.5-331`), Motive Gear catalogs |
+| T-5 teeth (head; 1st–3rd, 5th) | 26/43; 15/34, 28/37, 34/29, 53/23 | Inferred from GM WC T-5 `1352-247` (`1352-085-047` input, `1352-077-071` cluster); see below |
 | Exhaust | Y-pipe, one muffler, one tailpipe, 2.25 in | [American Muscle](https://www.americanmuscle.com/understanding-mustang-exhaust-systems.html); others say 2.5 in |
 
 **Compression is disputed.** F150Hub gives 9.0:1 on a page that lists the Mustang along with
 Ford's trucks; that the figure is for the trucks only is an inference. Steeda's 9.7:1 stands
 beside a wrong bore and stroke (3.76 x 3.41 in), so it isn't beyond doubt either.
+
+**T-5 tooth counts are inferred, and S197 drivetrain NVH isn't published.** For 2005–2010 V6s,
+Ford replaced legacy `1352-xxx` Tremec tags with Ford engineering tags (`6R33`/`8R33-7003-xx`)
+and no public BOM confirms the internal tooth counts. The counts above are documented for the
+GM F-body WC T-5 (`1352-245`/`1352-247`), which shares the 77 mm T-5 center distance and exact
+forward ratios (`3.749, 2.185, 1.411, 1.000, 0.718`; 4th is direct drive). No public acoustic
+measurements (dB levels, housing FRFs, or modal frequencies) exist for the S197 T-5 or Ford 7.5"
+axle; the closest Ford documentation is **TSB 09-20-4** (superseding `08-21-6`, `05-7-3`), which
+treats 2005–2010 rear-axle whine with bolt-on housing dampers (`5R3Z-3C246-A`). TSB and diagnostic
+notes report axle whine mostly at 45–80 mph, peaking near 55–60 mph (~530 Hz ring GMF on 3.31)
+and 72–78 mph (~660 Hz), with no published dB figures.
 
 **Estimated or fitted:** cam, head flow (its peak stays below the 220/168 cfm claimed for
 [modified heads](https://www.explorerforum.com/forums/threads/4-0l-sohc-v6-performance-heads.415338/)),

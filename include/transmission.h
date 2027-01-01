@@ -5,12 +5,20 @@
 #include "engine.h"
 #include "scs.h"
 
+#include <vector>
+
 class Transmission {
     public:
         struct Parameters {
-            int GearCount;
-            const double *GearRatios;
-            double MaxClutchTorque;
+            int GearCount = 0;
+            const double *GearRatios = nullptr;
+            const int *GearDriveTeeth = nullptr;
+            const int *GearDrivenTeeth = nullptr;
+            const double *GearWhineGains = nullptr;
+            int HeadDriveTeeth = 0;
+            int HeadDrivenTeeth = 0;
+            double WhineGain = 1.0;
+            double MaxClutchTorque = 0.0;
         };
 
     public:
@@ -27,6 +35,14 @@ class Transmission {
         void changeGear(int newGear);
         inline int getGear() const { return m_gear; }
         inline int getGearCount() const { return m_gearCount; }
+        double getGearRatio(int gear) const;
+        int getGearDriveTeeth(int gear) const;
+        int getGearDrivenTeeth(int gear) const;
+        double getGearWhineGain(int gear) const;
+        inline int getHeadDriveTeeth() const { return m_headDriveTeeth; }
+        inline int getHeadDrivenTeeth() const { return m_headDrivenTeeth; }
+        inline double getWhineGain() const { return m_whineGain; }
+        double getClutchTorque() const;
         inline void setClutchPressure(double pressure) { m_clutchPressure = pressure; }
         inline double getClutchPressure() const { return m_clutchPressure; }
 
@@ -39,6 +55,12 @@ class Transmission {
         int m_newGear;
         int m_gearCount;
         double *m_gearRatios;
+        std::vector<int> m_gearDriveTeeth;
+        std::vector<int> m_gearDrivenTeeth;
+        std::vector<double> m_gearWhineGains;
+        int m_headDriveTeeth;
+        int m_headDrivenTeeth;
+        double m_whineGain;
         double m_maxClutchTorque;
         double m_clutchPressure;
 };

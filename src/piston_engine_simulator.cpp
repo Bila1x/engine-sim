@@ -407,5 +407,27 @@ void PistonEngineSimulator::writeToSynthesizer() {
             * (1 / (exhaustLength * exhaustLength));
     }
 
-    synthesizer().writeInput(m_exhaustFlowStagingBuffer);
+    GearWhine::SampleInput drivetrain{};
+    if (m_vehicle != nullptr && m_transmission != nullptr) {
+        drivetrain.driveshaftHz = static_cast<float>(
+            m_vehicle->getDriveshaftSpeed() / (2.0 * constants::pi));
+        drivetrain.engineHz = static_cast<float>(std::abs(m_engine->getRpm()) / 60.0);
+        drivetrain.clutch = static_cast<float>(m_transmission->getClutchPressure());
+        drivetrain.throttle = static_cast<float>(m_engine->getSpeedControl());
+        drivetrain.gear = m_transmission->getGear();
+
+        double clutchTorque = m_transmission->getClutchTorque();
+        // When the dyno is motoring the crankshaft (e.g. cruise.scn `hold` ramp),
+        // exclude that external dyno assist so low-throttle cruising doesn't trigger
+        // an artificial full-load gear-whine surge.
+        if (m_dyno.m_enabled) {
+            const double dynoTorque = m_dyno.getTorque();
+            if (dynoTorque < 0.0 && clutchTorque > 0.0) {
+                clutchTorque = std::max(0.0, clutchTorque + dynoTorque);
+            }
+        }
+        drivetrain.clutchTorqueNm = static_cast<float>(clutchTorque);
+    }
+
+    synthesizer().writeInput(m_exhaustFlowStagingBuffer, &drivetrain);
 }

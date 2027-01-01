@@ -188,7 +188,7 @@ public:
     // The engine's `main` node is run through a generated wrapper, so any engine
     // file works without editing assets/main.mr.
     // Without `audio`, the (slow) impulse response is replaced by a single sample.
-    Session(const std::string &enginePath, bool audio, bool cabin) {
+    Session(const std::string &enginePath, bool audio, bool cabin, double gearWhine) {
         if (!fs::is_regular_file(enginePath)) {
             fail("no such engine: " + enginePath
                 + " (paths are relative to the repository root and must be inside it)");
@@ -236,6 +236,8 @@ public:
         parameters.airNoise = float(m_engine->getInitialNoise());
         parameters.dF_F_mix = float(m_engine->getInitialHighFrequencyGain());
         parameters.cabin = cabin ? 1.0f : 0.0f;
+        parameters.gearWhineEnabled = gearWhine > 0.0;
+        parameters.gearWhineVolume = float(std::max(0.0, gearWhine));
         synth.setAudioParameters(parameters);
 
         for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
@@ -685,6 +687,7 @@ const char *Usage =
     "  --csv FILE            write telemetry\n"
     "  --compress RATIO      level compression; 1 = none (default 2)\n"
     "  --cabin               listen from the driver's seat instead of outside\n"
+    "  --gear-whine LEVEL    gear-whine volume multiplier; 0 = off (default 1)\n"
     "  --idle RPM            speed held by the idle controller (default 12% of redline)\n"
     "With no --dyno or --scenario, prints the engine's basic figures.\n";
 
@@ -693,7 +696,7 @@ const char *Usage =
 int main(int argc, char **argv) {
     std::string engine, scenario, wav, csv;
     double dyno[3] = {0, 0, 0};
-    double ratio = 2, idle = 0;
+    double ratio = 2, idle = 0, gearWhine = 1.0;
     bool cabin = false;
 
     try {
@@ -708,6 +711,7 @@ int main(int argc, char **argv) {
             else if (arg == "--wav") wav = next();
             else if (arg == "--csv") csv = next();
             else if (arg == "--cabin") cabin = true;
+            else if (arg == "--gear-whine") gearWhine = std::stod(next());
             else if (arg == "--compress") ratio = std::stod(next());
             else if (arg == "--idle") idle = std::stod(next());
             else if (arg == "--dyno") for (double &v : dyno) v = std::stod(next());
@@ -717,7 +721,7 @@ int main(int argc, char **argv) {
 
         if (engine.empty()) fail(Usage);
 
-        Session session(engine, !wav.empty(), cabin);
+        Session session(engine, !wav.empty(), cabin, gearWhine);
         printInfo(session);
         if (scenario.empty() && dyno[2] <= 0) return 0;
 

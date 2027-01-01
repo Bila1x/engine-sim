@@ -27,6 +27,10 @@ Synthesizer::Synthesizer() {
     m_lastInputSampleOffset = 0.0;
 
     m_cabinMix = 0.0f;
+    m_drivetrainTransferBuffer = nullptr;
+    m_gearWhineMix = 0.0f;
+    m_gearWhinePipeScale = 0.4286f;
+    m_gearWhineScale = 225426.0f;
 
     m_run = true;
     m_thread = nullptr;
@@ -54,6 +58,12 @@ void Synthesizer::initialize(const Parameters &p) {
     m_processed = true;
 
     m_audioBuffer.initialize(p.audioBufferSize);
+    m_drivetrainData.initialize(p.inputBufferSize);
+    m_drivetrainTransferBuffer = new GearWhine::SampleInput[p.inputBufferSize];
+    m_lastDrivetrainInput = GearWhine::SampleInput{};
+    m_gearWhineMix = m_audioParameters.gearWhineEnabled
+        ? std::max(0.0f, m_audioParameters.gearWhineVolume)
+        : 0.0f;
     m_inputChannels = new InputChannel[p.inputChannelCount];
     for (int i = 0; i < p.inputChannelCount; ++i) {
         m_inputChannels[i].transferBuffer = new float[p.inputBufferSize];
@@ -111,10 +121,27 @@ void Synthesizer::initializeImpulseResponse(
     // The filter needs at least one sample, even if the response is silent
     const unsigned int sampleCount = std::clamp(clippedLength, 1U, 10000U);
     m_filters[index].convolution.initialize(sampleCount);
+    double sumSq = 0.0;
     for (unsigned int i = 0; i < std::min(sampleCount, samples); ++i) {
-        m_filters[index].convolution.getImpulseResponse()[i] =
-            volume * impulseResponse[i] / INT16_MAX;
+        const float tap = volume * impulseResponse[i] / INT16_MAX;
+        m_filters[index].convolution.getImpulseResponse()[i] = tap;
+        sumSq += static_cast<double>(tap) * static_cast<double>(tap);
     }
+    m_filters[index].irNorm = static_cast<float>(std::sqrt(sumSq));
+}
+
+void Synthesizer::initializeGearWhine(
+    const GearWhine::Parameters &params,
+    float exhaustPipeScale)
+{
+    std::lock_guard<std::mutex> lock(m_lock0);
+    GearWhine::Parameters p = params;
+    p.sampleRate = m_audioSampleRate;
+    m_gearWhine.initialize(p);
+    m_gearWhinePipeScale = (exhaustPipeScale > 1e-6f) ? exhaustPipeScale : 0.4286f;
+    m_gearWhineMix = m_audioParameters.gearWhineEnabled
+        ? std::max(0.0f, m_audioParameters.gearWhineVolume)
+        : 0.0f;
 }
 
 void Synthesizer::startAudioRenderingThread() {
@@ -143,6 +170,9 @@ void Synthesizer::endAudioRenderingThread() {
 void Synthesizer::destroy() {
     m_audioBuffer.destroy();
     m_cabinFilter.destroy();
+    m_drivetrainData.destroy();
+    delete[] m_drivetrainTransferBuffer;
+    m_drivetrainTransferBuffer = nullptr;
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         delete[] m_inputChannels[i].transferBuffer;
@@ -186,7 +216,10 @@ void Synthesizer::waitProcessed() {
     }
 }
 
-void Synthesizer::writeInput(const double *data) {
+void Synthesizer::writeInput(
+    const double *data,
+    const GearWhine::SampleInput *drivetrain)
+{
     std::lock_guard<std::mutex> lock(m_lock0); // The rendering thread reads the same buffers
 
     m_inputWriteOffset += (double)m_audioSampleRate / m_inputSampleRate;
@@ -194,25 +227,46 @@ void Synthesizer::writeInput(const double *data) {
         m_inputWriteOffset -= (double)m_inputBufferSize;
     }
 
+    const double distance =
+        inputDistance(m_inputWriteOffset, m_lastInputSampleOffset);
+    int samplesWritten = 0;
     for (int i = 0; i < m_inputChannelCount; ++i) {
         RingBuffer<float> &buffer = m_inputChannels[i].data;
         const double lastInputSample = m_inputChannels[i].lastInputSample;
         const size_t baseIndex = buffer.writeIndex();
-        const double distance =
-            inputDistance(m_inputWriteOffset, m_lastInputSampleOffset);
         double s =
             inputDistance(baseIndex, m_lastInputSampleOffset);
+        int count = 0;
         for (; s <= distance; s += 1.0) {
             if (s >= m_inputBufferSize) s -= m_inputBufferSize;
 
-            const double f = s / distance;
+            const double f = (distance > 0.0) ? (s / distance) : 1.0;
             const double sample = lastInputSample * (1 - f) + data[i] * f;
 
             buffer.write(m_filters[i].antialiasing.fast_f(static_cast<float>(sample)));
+            ++count;
         }
+        if (i == 0) samplesWritten = count;
 
         m_inputChannels[i].lastInputSample = data[i];
     }
+
+    const GearWhine::SampleInput cur =
+        (drivetrain != nullptr) ? *drivetrain : GearWhine::SampleInput{};
+    const GearWhine::SampleInput prev = m_lastDrivetrainInput;
+    for (int k = 0; k < samplesWritten; ++k) {
+        const float f = (samplesWritten > 0)
+            ? static_cast<float>(k + 1) / static_cast<float>(samplesWritten)
+            : 1.0f;
+        GearWhine::SampleInput interp = cur;
+        interp.driveshaftHz = prev.driveshaftHz + (cur.driveshaftHz - prev.driveshaftHz) * f;
+        interp.engineHz = prev.engineHz + (cur.engineHz - prev.engineHz) * f;
+        interp.clutchTorqueNm = prev.clutchTorqueNm + (cur.clutchTorqueNm - prev.clutchTorqueNm) * f;
+        interp.clutch = prev.clutch + (cur.clutch - prev.clutch) * f;
+        interp.throttle = prev.throttle + (cur.throttle - prev.throttle) * f;
+        m_drivetrainData.write(interp);
+    }
+    m_lastDrivetrainInput = cur;
 
     m_lastInputSampleOffset = m_inputWriteOffset;
 }
@@ -223,6 +277,7 @@ void Synthesizer::endInputBlock() {
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.removeBeginning(m_inputSamplesRead);
     }
+    m_drivetrainData.removeBeginning(m_inputSamplesRead);
 
     if (m_inputChannelCount != 0) {
         m_latency = m_inputChannels[0].data.size();
@@ -259,6 +314,7 @@ void Synthesizer::renderAudio() {
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.read(n, m_inputChannels[i].transferBuffer);
     }
+    m_drivetrainData.read(n, m_drivetrainTransferBuffer);
     
     const AudioParameters params = m_audioParameters;
     m_inputSamplesRead = n;
@@ -315,6 +371,7 @@ Synthesizer::InputBlock Synthesizer::takeInput(int maxSamples) {
             for (int i = 0; i < m_inputChannelCount; ++i) {
                 m_inputChannels[i].data.readAndRemove(block.samples, m_inputChannels[i].transferBuffer);
             }
+            m_drivetrainData.readAndRemove(block.samples, m_drivetrainTransferBuffer);
         }
 
         block.parameters = m_audioParameters;
@@ -360,10 +417,23 @@ void Synthesizer::setInputSampleRate(double sampleRate) {
 }
 
 void Synthesizer::applyFilterParameters(const AudioParameters &params) {
+    float avgIrNorm = 0.0f;
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_filters[i].airNoiseLowPass.setCutoffFrequency(
             static_cast<float>(params.airNoiseFrequencyCutoff), m_audioSampleRate);
         m_filters[i].jitterFilter.setJitterScale(params.inputSampleNoise);
+        avgIrNorm += m_filters[i].irNorm;
+    }
+    if (m_inputChannelCount > 0) {
+        avgIrNorm /= static_cast<float>(m_inputChannelCount);
+    }
+    if (avgIrNorm > 1e-6f) {
+        // Calibrated so volume=1.0 puts the 2007 Mustang V6 gear whine near -14 dB(A) below
+        // outside exhaust at steady 3rd-gear 2700 rpm cruise, while scaling across engines
+        // that use different exhaust lengths, IR volumes, or hf_gain.
+        constexpr float ReferenceWhineFactor = 1.04e9f;
+        const float hf = std::max(params.dF_F_mix, 0.002f);
+        m_gearWhineScale = ReferenceWhineFactor * m_gearWhinePipeScale * avgIrNorm * hf;
     }
 }
 
@@ -409,6 +479,16 @@ float Synthesizer::renderSample(int inputSample, const AudioParameters &params) 
     }
     else {
         m_cabinFilter.skip(signal);
+    }
+
+    const float targetWhine = params.gearWhineEnabled
+        ? std::max(0.0f, params.gearWhineVolume)
+        : 0.0f;
+    const float whineStep = 25.0f / m_audioSampleRate; // 40 ms click-free crossfade
+    m_gearWhineMix += std::clamp(targetWhine - m_gearWhineMix, -whineStep, whineStep);
+    if (m_gearWhineMix > 0.0f && m_gearWhine.isInitialized()) {
+        signal += m_gearWhineMix * m_gearWhineScale
+            * m_gearWhine.sample(m_drivetrainTransferBuffer[inputSample]);
     }
 
     return m_antialiasing.fast_f(signal);

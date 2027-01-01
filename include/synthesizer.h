@@ -2,6 +2,7 @@
 #define ATG_ENGINE_SIM_ENGINE_SYNTHESIZER_H
 
 #include "convolution_filter.h"
+#include "gear_whine.h"
 #include "leveling_filter.h"
 #include "derivative_filter.h"
 #include "low_pass_filter.h"
@@ -27,6 +28,8 @@ class Synthesizer {
             float airNoise = 1.0f;
             float airNoiseFrequencyCutoff = 2000.0f;
             float cabin = 0.0f; // 0 = heard from outside, 1 = from the driver's seat
+            bool gearWhineEnabled = true;
+            float gearWhineVolume = 1.0f;
             float levelerTarget = 30000.0f;
             float levelerMaxGain = 1.9f;
             float levelerMinGain = 0.00001f;
@@ -82,6 +85,7 @@ class Synthesizer {
             LowPassFilter inputDcFilter;
             ButterworthLowPassFilter<double> antialiasing;
             ChannelRng airNoiseRng;
+            float irNorm = 0.0f;
         };
 
     public:
@@ -94,13 +98,18 @@ class Synthesizer {
             unsigned int samples,
             float volume,
             int index);
+        void initializeGearWhine(
+            const GearWhine::Parameters &params,
+            float exhaustPipeScale);
         void startAudioRenderingThread();
         void endAudioRenderingThread();
         void destroy();
 
         int readAudioOutput(int samples, int16_t *buffer);
 
-        void writeInput(const double *data);
+        void writeInput(
+            const double *data,
+            const GearWhine::SampleInput *drivetrain = nullptr);
         void endInputBlock();
 
         void waitProcessed();
@@ -140,6 +149,13 @@ class Synthesizer {
         LevelingFilter m_levelingFilter;
         ConvolutionFilter m_cabinFilter;
         float m_cabinMix; // Follows AudioParameters::cabin without clicking
+        GearWhine m_gearWhine;
+        RingBuffer<GearWhine::SampleInput> m_drivetrainData;
+        GearWhine::SampleInput *m_drivetrainTransferBuffer;
+        GearWhine::SampleInput m_lastDrivetrainInput;
+        float m_gearWhineMix;
+        float m_gearWhinePipeScale;
+        float m_gearWhineScale;
         InputChannel *m_inputChannels;
         AudioParameters m_audioParameters;
         int m_inputChannelCount;

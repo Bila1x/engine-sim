@@ -105,6 +105,7 @@ EngineSimApplication::EngineSimApplication() {
     m_mixerCluster = nullptr;
     m_infoCluster = nullptr;
     m_carListView = nullptr;
+    m_optionsMenuView = nullptr;
     m_iceEngine = nullptr;
     m_mainRenderTarget = nullptr;
 
@@ -410,7 +411,7 @@ void EngineSimApplication::run() {
             m_infoCluster->setLogMessage("CONTROLLER DISCONNECTED");
         }
 
-        processCarListInput();
+        processOverlayInput();
         if (loading) m_carList.finishLoading(loaded ? "" : ScriptErrorMessage);
 
         if (processKeyDown(ysKey::Code::Escape)) {
@@ -423,6 +424,10 @@ void EngineSimApplication::run() {
 
         if (processKeyDown(ysKey::Code::L) || processControllerActionDown(ControllerMapping::Action::CarList)) {
             m_carList.open(m_dataRoot.ToString(), m_carScript);
+        }
+
+        if (processKeyDown(ysKey::Code::O)) {
+            m_optionsMenu.open();
         }
 
         if (processKeyDown(ysKey::Code::Tab) || processControllerActionDown(ControllerMapping::Action::ScreenNext)) {
@@ -571,6 +576,8 @@ void EngineSimApplication::loadEngine(
     m_controls.audio.airNoise = static_cast<float>(engine->getInitialNoise());
     m_controls.audio.dF_F_mix = static_cast<float>(engine->getInitialHighFrequencyGain());
     m_controls.audio.cabin = m_inCabin ? 1.0f : 0.0f;
+    m_controls.audio.gearWhineEnabled = m_optionsMenu.isGearWhineEnabled();
+    m_controls.audio.gearWhineVolume = m_optionsMenu.getGearWhineVolume();
     m_controls.applyTo(m_simulator);
 
     m_snapshots.load(m_simulator);
@@ -713,25 +720,25 @@ const SimulationObject::ViewParameters &
 }
 
 bool EngineSimApplication::isKeyDown(ysKey::Code key) {
-    return !m_carList.isOpen()
+    return !isOverlayOpen()
         && !m_capturedKeys.contains(static_cast<int>(key))
         && m_engine.IsKeyDown(key);
 }
 
 bool EngineSimApplication::processKeyDown(ysKey::Code key) {
-    return !m_carList.isOpen()
+    return !isOverlayOpen()
         && !m_capturedKeys.contains(static_cast<int>(key))
         && m_engine.ProcessKeyDown(key);
 }
 
 bool EngineSimApplication::isControllerDown(ControllerButton button) {
-    return !m_carList.isOpen()
+    return !isOverlayOpen()
         && !m_capturedControllerButtons.contains(static_cast<int>(button))
         && m_gameController.isDown(button);
 }
 
 bool EngineSimApplication::processControllerDown(ControllerButton button) {
-    return !m_carList.isOpen()
+    return !isOverlayOpen()
         && !m_capturedControllerButtons.contains(static_cast<int>(button))
         && m_gameController.wasPressed(button);
 }
@@ -747,7 +754,7 @@ bool EngineSimApplication::processControllerActionDown(ControllerMapping::Action
 }
 
 float EngineSimApplication::getControllerAxis(ControllerMapping::Action action) {
-    if (!ControllerMapping::isAxis(action) || m_carList.isOpen()) return 0.0f;
+    if (!ControllerMapping::isAxis(action) || isOverlayOpen()) return 0.0f;
     return m_gameController.getAxis(m_controllerMapping.getAxis(action));
 }
 
@@ -771,26 +778,75 @@ void EngineSimApplication::loadControllerMapping(const dbasic::Path &configFolde
     }
 }
 
-void EngineSimApplication::processCarListInput() {
-    const bool open = m_carList.isOpen();
+void EngineSimApplication::syncOptionsToControls() {
+    m_controls.audio.gearWhineEnabled = m_optionsMenu.isGearWhineEnabled();
+    m_controls.audio.gearWhineVolume = m_optionsMenu.getGearWhineVolume();
+    if (m_infoCluster != nullptr) {
+        std::stringstream ss;
+        ss << "Gear whine: " << (m_controls.audio.gearWhineEnabled ? "ON" : "OFF")
+           << " (" << static_cast<int>(std::lround(m_controls.audio.gearWhineVolume * 100.0f)) << "%)";
+        m_infoCluster->setLogMessage(ss.str());
+    }
+}
+
+void EngineSimApplication::processOverlayInput() {
+    const bool carListOpen = m_carList.isOpen();
+    const bool optionsOpen = m_optionsMenu.isOpen();
+    const bool open = carListOpen || optionsOpen;
+    const bool fine = m_engine.IsKeyDown(ysKey::Code::Shift);
+
     for (int i = 0; i < static_cast<int>(ysKey::Code::Count); ++i) {
         const ysKey::Code key = static_cast<ysKey::Code>(i);
         if (!m_capturedKeys.update(i, open, m_engine.IsKeyDown(key))) continue;
 
-        if (key == ysKey::Code::Up) m_carList.move(-1);
-        else if (key == ysKey::Code::Down) m_carList.move(1);
-        else if (key == ysKey::Code::Return) m_carList.startLoading();
-        else if (key == ysKey::Code::Escape) m_carList.close();
+        if (carListOpen) {
+            if (key == ysKey::Code::Up) m_carList.move(-1);
+            else if (key == ysKey::Code::Down) m_carList.move(1);
+            else if (key == ysKey::Code::Return) m_carList.startLoading();
+            else if (key == ysKey::Code::Escape) m_carList.close();
+        }
+        else if (optionsOpen) {
+            if (key == ysKey::Code::Up) m_optionsMenu.move(-1);
+            else if (key == ysKey::Code::Down) m_optionsMenu.move(1);
+            else if (key == ysKey::Code::Left) {
+                m_optionsMenu.adjust(-1, fine);
+                syncOptionsToControls();
+            }
+            else if (key == ysKey::Code::Right) {
+                m_optionsMenu.adjust(1, fine);
+                syncOptionsToControls();
+            }
+            else if (key == ysKey::Code::Return || key == ysKey::Code::Space) {
+                m_optionsMenu.activate();
+                syncOptionsToControls();
+            }
+            else if (key == ysKey::Code::Escape || key == ysKey::Code::O) {
+                m_optionsMenu.close();
+            }
+        }
     }
 
     for (int i = 0; i < GameController::ButtonCount; ++i) {
         const ControllerButton button = static_cast<ControllerButton>(i);
         if (!m_capturedControllerButtons.update(i, open, m_gameController.isDown(button))) continue;
 
-        if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListUp)) m_carList.move(-1);
-        else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListDown)) m_carList.move(1);
-        else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListLoad)) m_carList.startLoading();
-        else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListClose)) m_carList.close();
+        if (carListOpen) {
+            if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListUp)) m_carList.move(-1);
+            else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListDown)) m_carList.move(1);
+            else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListLoad)) m_carList.startLoading();
+            else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListClose)) m_carList.close();
+        }
+        else if (optionsOpen) {
+            if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListUp)) m_optionsMenu.move(-1);
+            else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListDown)) m_optionsMenu.move(1);
+            else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListLoad)) {
+                m_optionsMenu.activate();
+                syncOptionsToControls();
+            }
+            else if (button == m_controllerMapping.getButton(ControllerMapping::Action::ListClose)) {
+                m_optionsMenu.close();
+            }
+        }
     }
 }
 
@@ -1361,7 +1417,11 @@ void EngineSimApplication::renderScene() {
     // Over the engine, the only part of any screen without text, which would show through
     m_carListView->m_bounds = m_engineView->m_bounds;
     m_carListView->setVisible(m_carList.isOpen());
-    m_carListView->activate();
+    if (m_carList.isOpen()) m_carListView->activate();
+
+    m_optionsMenuView->m_bounds = m_engineView->m_bounds;
+    m_optionsMenuView->setVisible(m_optionsMenu.isOpen());
+    if (m_optionsMenu.isOpen()) m_optionsMenuView->activate();
 
     m_geometryGenerator.reset();
 
@@ -1392,8 +1452,10 @@ void EngineSimApplication::refreshUserInterface() {
     m_mixerCluster = m_uiManager.getRoot()->addElement<MixerCluster>();
     m_infoCluster = m_uiManager.getRoot()->addElement<InfoCluster>();
     m_carListView = m_uiManager.getRoot()->addElement<CarListView>();
+    m_optionsMenuView = m_uiManager.getRoot()->addElement<OptionsMenuView>();
 
     m_carListView->setCarList(&m_carList);
+    m_optionsMenuView->setOptionsMenu(&m_optionsMenu);
 }
 
 void EngineSimApplication::startRecording() {

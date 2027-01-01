@@ -11,6 +11,9 @@ Vehicle::Vehicle() {
     m_tireRadius = 0;
     m_travelledDistance = 0;
     m_rollingResistance = 0;
+    m_diffPinionTeeth = 0;
+    m_diffRingTeeth = 0;
+    m_axleWhineGain = 1.0;
 }
 
 Vehicle::~Vehicle() {
@@ -24,6 +27,9 @@ void Vehicle::initialize(const Parameters &params) {
     m_diffRatio = params.diffRatio;
     m_tireRadius = params.tireRadius;
     m_rollingResistance = params.rollingResistance;
+    m_diffPinionTeeth = params.diffPinionTeeth;
+    m_diffRingTeeth = params.diffRingTeeth;
+    m_axleWhineGain = params.axleWhineGain;
 }
 
 void Vehicle::update(double dt) {
@@ -42,6 +48,11 @@ double Vehicle::getSpeed() const {
 
     // E_r = 0.5 * I * v_theta^2
     // E_k = 0.5 * m * v^2
+}
+
+double Vehicle::getDriveshaftSpeed() const {
+    if (m_rotatingMass == nullptr || m_tireRadius <= 0.0 || m_mass <= 0.0) return 0.0;
+    return (getSpeed() / m_tireRadius) * m_diffRatio;
 }
 
 double Vehicle::linearForceToVirtualTorque(double force) const {

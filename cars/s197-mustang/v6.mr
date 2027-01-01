@@ -410,21 +410,26 @@ private node mustang {
             drag_coefficient: 0.38,
             cross_sectional_area: 2.3 * units.m2,
             diff_ratio: 3.31,
+            diff_pinion_teeth: 13, // Ford 7.5" 3.31 (Yukon/Motive)
+            diff_ring_teeth: 43,
             tire_radius: 13.1 * units.inch, // P215/65R16, loaded
             rolling_resistance: 0.013 * car_mass * 9.81
         );
 }
 
+// T-5 tooth counts inferred from identical-ratio GM WC T-5 1352-247 (see README.md)
 private node t5_manual {
     alias output __out:
         transmission(
-            max_clutch_torque: 350 * units.lb_ft
+            max_clutch_torque: 350 * units.lb_ft,
+            head_drive_teeth: 26,
+            head_driven_teeth: 43
         )
-        .add_gear(3.75)
-        .add_gear(2.19)
-        .add_gear(1.41)
+        .add_gear(3.75, drive_teeth: 15, driven_teeth: 34)
+        .add_gear(2.19, drive_teeth: 28, driven_teeth: 37)
+        .add_gear(1.41, drive_teeth: 34, driven_teeth: 29)
         .add_gear(1.00)
-        .add_gear(0.72);
+        .add_gear(0.72, drive_teeth: 53, driven_teeth: 23);
 }
 
 public node main {
