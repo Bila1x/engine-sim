@@ -247,7 +247,10 @@ class Check(Case):
         self.assertProblem('click at 2.(39|40) s')
 
     def test_splice(self):
-        self.audio = np.delete(self.audio, slice(self.at, self.at + 1000))
+        # About 1 cut in 6 joins where the waveform lines up and can't be heard: take one that jumps
+        ends = np.arange(self.at + 900, self.at + 1100)
+        end = ends[np.argmax(np.abs(self.audio[ends].astype(int) - int(self.audio[self.at - 1])))]
+        self.audio = np.delete(self.audio, slice(self.at, end))
         self.assertProblem('click at 2.(39|40) s')
 
     def test_gap(self):

@@ -106,6 +106,23 @@ J. Tůma *Int. J. Acoust. Vib.* 2009, T.C. Lim et al. on hypoid axles, S. Becker
 - **Perceived loudness:** In its critical band, a Tone-to-Noise Ratio of ~3–6 dB is barely
   audible, ~6–12 dB is a mild noticeable whine, and >12–15 dB is intrusive. Exterior tailpipe-tip
   recordings have almost no published gear-whine SPL because exhaust masks stock helical gears.
+- **Levels in the model**, per listener, set in `Synthesizer::renderSample`. The whine is 6 dB louder
+  in the cabin than outside. On the 2007 Mustang at a steady speed, whine against exhaust in dB(A), and
+  the Tone-to-Noise Ratio of its strongest tone:
+
+  | gear, rpm | outside | cabin | ratio outside | ratio in the cabin |
+  | --- | --- | --- | --- | --- |
+  | 2nd, 2700 | -35 | -21 | masked | 6 |
+  | 3rd, 2700 | -26 | -10 | 1 | 9 |
+  | 4th, 2700 | -27 | -12 | masked | 7 (axle) |
+  | 5th, 2000 | -25 | -11 | masked | 10 (axle) |
+
+  Measure every gear again after a change to the torque, the tooth weights or the exhaust.
+- **The firings' torque ripple must not drive noise.** The solver passes each one on through the
+  clutch, so at low revs in gear its torque changes sign many times a second. Backlash noise that
+  followed it was a constant hiss, up to 11 dB above the rest of the whine. The simulator now feeds the
+  torque's mean over an engine cycle (`include/cycle_average.h`), and the teeth knock once when the
+  load has really moved to their other side.
 - **Offline torque-from-acceleration caveat:** In `cruise.scn`, `hold 45% 1` uses the dyno on the
   crankshaft to accelerate the car into steady cruise at low throttle (~2.8 m/s², ~400 Nm input
   torque on the Mustang V6 while the exhaust is quiet at 20% throttle). Estimating gear torque
