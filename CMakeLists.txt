@@ -119,6 +119,7 @@ add_library(engine-sim STATIC
     include/controller_input.h
     include/controller_mapping.h
     include/convolution_filter.h
+    include/cycle_average.h
     include/cylinder_bank.h
     include/cylinder_head.h
     include/delay_filter.h
@@ -383,6 +384,7 @@ add_executable(engine-sim-test
 if (PIRANHA_ENABLED)
     target_sources(engine-sim-test PRIVATE
         test/compiler_tests.cpp
+        test/drivetrain_feed_tests.cpp
         test/simulation_snapshot_tests.cpp
         test/simulation_thread_tests.cpp)
     target_link_libraries(engine-sim-test engine-sim-script-interpreter)

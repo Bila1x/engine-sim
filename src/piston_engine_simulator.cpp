@@ -409,22 +409,27 @@ void PistonEngineSimulator::writeToSynthesizer() {
 
     GearWhine::SampleInput drivetrain{};
     if (m_vehicle != nullptr && m_transmission != nullptr) {
+        // In slow motion the gears sound lower, like the exhaust
+        const double speed = getSimulationSpeed();
         drivetrain.driveshaftHz = static_cast<float>(
-            m_vehicle->getDriveshaftSpeed() / (2.0 * constants::pi));
-        drivetrain.engineHz = static_cast<float>(std::abs(m_engine->getRpm()) / 60.0);
+            speed * m_vehicle->getDriveshaftSpeed() / (2.0 * constants::pi));
+        drivetrain.engineHz = static_cast<float>(speed * std::abs(m_engine->getRpm()) / 60.0);
         drivetrain.clutch = static_cast<float>(m_transmission->getClutchPressure());
         drivetrain.throttle = static_cast<float>(m_engine->getSpeedControl());
         drivetrain.gear = m_transmission->getGear();
 
-        double clutchTorque = m_transmission->getClutchTorque();
-        // When the dyno is motoring the crankshaft (e.g. cruise.scn `hold` ramp),
-        // exclude that external dyno assist so low-throttle cruising doesn't trigger
-        // an artificial full-load gear-whine surge.
-        if (m_dyno.m_enabled) {
-            const double dynoTorque = m_dyno.getTorque();
-            if (dynoTorque < 0.0 && clutchTorque > 0.0) {
-                clutchTorque = std::max(0.0, clutchTorque + dynoTorque);
-            }
+        // Averaged, because every firing goes through the clutch at full strength, without the
+        // springs of a real one: at low revs the torque changes sign many times a second
+        const double cycleAngle = m_engine->getOutputCrankshaft()->getCycleAngle();
+        m_clutchTorque.add(m_transmission->getClutchTorque(), cycleAngle);
+        m_dynoTorque.add(m_dyno.getTorque(), cycleAngle);
+
+        // Without the help of a dyno that drives the engine, as `hold` does to reach its speed:
+        // at a light throttle the gears would howl as if at full load
+        double clutchTorque = m_clutchTorque.get();
+        const double dynoTorque = m_dynoTorque.get();
+        if (dynoTorque < 0.0 && clutchTorque > 0.0) {
+            clutchTorque = std::max(0.0, clutchTorque + dynoTorque);
         }
         drivetrain.clutchTorqueNm = static_cast<float>(clutchTorque);
     }
