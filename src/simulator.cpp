@@ -222,6 +222,7 @@ void Simulator::initializeSynthesizer() {
         gw.diffPinionTeeth = m_vehicle->getDiffPinionTeeth();
         gw.diffRingTeeth = m_vehicle->getDiffRingTeeth();
         gw.axleGain = static_cast<float>(m_vehicle->getAxleWhineGain());
+        gw.cylinderCount = m_engine->getCylinderCount();
         gw.gearCount = std::min(m_transmission->getGearCount(), GearWhine::MaxGears);
         for (int i = 0; i < gw.gearCount; ++i) {
             gw.gears[i].ratio = m_transmission->getGearRatio(i);

@@ -2,6 +2,7 @@
 
 #include "../include/gear_whine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -471,4 +472,156 @@ TEST(GearWhineTests, FiniteBoundedAcrossShiftsAndDeterministicOnReset) {
     for (size_t i = 0; i < pass1.size(); ++i) {
         EXPECT_EQ(pass1[i], pass2[i]) << "Mismatch after reset at sample " << i;
     }
+}
+
+TEST(GearWhineTests, HeadGearSoundsAtInputShaftTimesItsTeeth) {
+    constexpr float SampleRate = 44100.0f;
+    GearWhine::Parameters params = makeMustangT5Params(SampleRate);
+    params.axleGain = 0.0f;
+
+    // 5th: the head gear's 40 * 0.72 * 26 = 749 Hz is far from the speed gear's 40 * 23 = 920 Hz
+    GearWhine::SampleInput in;
+    in.driveshaftHz = 40.0f;
+    in.engineHz = 40.0f * 0.72f;
+    in.clutchTorqueNm = 120.0f;
+    in.clutch = 1.0f;
+    in.throttle = 0.4f;
+    in.gear = 4;
+
+    GearWhine gw;
+    gw.initialize(params);
+    const std::vector<float> buf = renderSteady(gw, in, 13230, 32768);
+    const double head = goertzelMagnitude(buf, 40.0 * 0.72 * 26.0, SampleRate);
+    for (double other : { 40.0 * 26.0, 40.0 * 0.72 * 43.0, 700.0, 800.0 }) {
+        EXPECT_GT(head, 4.0 * goertzelMagnitude(buf, other, SampleRate)) << other << " Hz";
+    }
+}
+
+TEST(GearWhineTests, FiringRippleFollowsTheCylinderCount) {
+    constexpr float SampleRate = 44100.0f;
+    constexpr double Driveshaft = 40.0;
+    constexpr double Engine = Driveshaft * 1.41;
+    constexpr double Mesh = Driveshaft * 29.0;
+
+    GearWhine::SampleInput in;
+    in.driveshaftHz = static_cast<float>(Driveshaft);
+    in.engineHz = static_cast<float>(Engine);
+    in.clutchTorqueNm = 200.0f;
+    in.clutch = 1.0f;
+    in.throttle = 0.6f;
+    in.gear = 2;
+
+    // Strength of the sidebands `order` times the engine speed away from the gear's tone
+    const auto sideband = [&](int cylinders, int order) {
+        GearWhine::Parameters params = makeMustangT5Params(SampleRate);
+        params.axleGain = 0.0f;
+        params.cylinderCount = cylinders;
+        GearWhine gw;
+        gw.initialize(params);
+        EXPECT_FLOAT_EQ(gw.getFiringsPerTurn(), 0.5f * cylinders);
+        const std::vector<float> buf = renderSteady(gw, in, 13230, 1 << 17);
+        return goertzelMagnitude(buf, Mesh - order * Engine, SampleRate);
+    };
+
+    for (int cylinders : { 4, 6, 8 }) {
+        const double own = sideband(cylinders, cylinders / 2);
+        for (int other : { 4, 6, 8 }) {
+            if (other == cylinders) continue;
+            EXPECT_GT(own, 2.0 * sideband(other, cylinders / 2))
+                << cylinders << " cylinders against " << other;
+        }
+    }
+}
+
+namespace {
+
+// Level every 10 ms of an axle turning so slowly that its tones hardly get through the housing,
+// so that the noise of the backlash stands out
+template <typename Torque>
+std::vector<double> crawlingAxleLevels(double seconds, Torque torque) {
+    constexpr float SampleRate = 44100.0f;
+    constexpr int Window = 441;
+    GearWhine::Parameters params = makeMustangT5Params(SampleRate);
+    params.gearboxGain = 0.0f;
+    GearWhine gw;
+    gw.initialize(params);
+
+    GearWhine::SampleInput in;
+    in.driveshaftHz = 3.0f;
+    in.engineHz = 3.0f * 3.75f;
+    in.clutch = 1.0f;
+    in.throttle = 0.1f;
+    in.gear = 0;
+
+    std::vector<double> levels;
+    std::vector<float> window;
+    for (int i = 0; i < static_cast<int>(seconds * SampleRate); ++i) {
+        in.clutchTorqueNm = static_cast<float>(torque(i / static_cast<double>(SampleRate)));
+        window.push_back(gw.sample(in));
+        if (window.size() == Window) {
+            levels.push_back(computeRms(window));
+            window.clear();
+        }
+    }
+    return levels;
+}
+
+constexpr double KnockLevel = 0.012; // A knock peaks near 0.04, and the rest stays below 0.01
+
+} /* namespace */
+
+TEST(GearWhineTests, TorqueRippleMakesNoBacklashNoise) {
+    // A V6 at 750 rpm in gear: the torque of each firing swings far to both sides
+    for (double mean : { -4.0, 0.0, 4.0 }) {
+        const std::vector<double> levels = crawlingAxleLevels(2.0, [&](double t) {
+            return mean + 20.0 * std::sin(2.0 * Pi * 37.5 * t);
+        });
+        for (size_t i = 0; i < levels.size(); ++i) {
+            EXPECT_LT(levels[i], KnockLevel) << "mean " << mean << " Nm, " << i * 10 << " ms";
+        }
+    }
+}
+
+TEST(GearWhineTests, EachRealReversalKnocksOnceAndBriefly) {
+    // Off the throttle at 0.5 s, on again at 1 s, and off at 1.5 s
+    const std::vector<double> levels = crawlingAxleLevels(2.0, [](double t) {
+        return (t < 0.5 || (t >= 1.0 && t < 1.5)) ? 30.0 : -30.0;
+    });
+
+    int knocks = 0;
+    for (size_t i = 1; i < levels.size(); ++i) {
+        if (levels[i] > KnockLevel && levels[i - 1] <= KnockLevel) ++knocks;
+    }
+    EXPECT_EQ(knocks, 3);
+    for (size_t start : { 50, 100, 150 }) {
+        EXPECT_GT(*std::max_element(levels.begin() + start, levels.begin() + start + 15), KnockLevel);
+        EXPECT_LT(*std::max_element(levels.begin() + start + 15, levels.begin() + start + 50), KnockLevel);
+    }
+
+    // Drifting from one side to the other over 4 s, as at idle in gear
+    for (double level : crawlingAxleLevels(4.0, [](double t) { return 15.0 * (t - 2.0); })) {
+        EXPECT_LT(level, KnockLevel);
+    }
+}
+
+TEST(GearWhineTests, OnlyUpshiftsAreDamped) {
+    GearWhine::SampleInput in;
+    in.driveshaftHz = 35.0f;
+    in.clutch = 1.0f;
+    in.gear = 2;
+
+    const auto level = [&](float torque, float throttle, float slip) {
+        in.clutchTorqueNm = torque;
+        in.throttle = throttle;
+        in.engineHz = 35.0f * 1.41f * (1.0f + slip);
+        GearWhine gw;
+        gw.initialize(makeMustangT5Params());
+        return 20.0 * std::log10(computeRms(renderSteady(gw, in, 13230, 22050)));
+    };
+
+    // Engine braking, with the input shaft lagging behind the engine or ahead of it
+    EXPECT_NEAR(level(-80.0f, 0.0f, 0.06f), level(-80.0f, 0.0f, 0.0f), 0.5);
+    EXPECT_NEAR(level(-80.0f, 0.0f, -0.06f), level(-80.0f, 0.0f, 0.0f), 0.5);
+    // The clutch pulling a fast engine down to the next gear
+    EXPECT_LT(level(200.0f, 0.0f, 0.3f), level(200.0f, 0.5f, 0.3f) - 3.0);
 }

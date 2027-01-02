@@ -23,6 +23,7 @@ class GearWhine {
             int diffPinionTeeth = 0;  // 0 = infer coprime from diffRatio
             int diffRingTeeth = 0;    // 0 = infer coprime from diffRatio
             float axleGain = 1.0f;
+            int cylinderCount = 6;    // four-stroke: each fires once in two turns
             int gearCount = 0;
             GearSpec gears[MaxGears];
         };
@@ -41,6 +42,7 @@ class GearWhine {
         void initialize(const Parameters &params);
         void reset();
         bool isInitialized() const { return m_initialized; }
+        float getFiringsPerTurn() const { return m_firingsPerTurn; }
 
         float sample(const SampleInput &in);
 
@@ -127,8 +129,9 @@ class GearWhine {
 
             double turnA = 0.0;
             double turnB = 0.0;
-            float prevSide = 0.0f;
-            bool hasPrevSide = false;
+            float flank = 0.0f;    // Side that last carried a load: 1 = drive, -1 = coast, 0 = none yet
+            float floating = 0.0f; // Seconds since a side carried a load
+            float lashEnv = 0.0f;  // Of the burst when the load crosses to the other side
 
             SplitMix64 rng;
             OnePoleNoise jitterAm;
@@ -183,6 +186,7 @@ class GearWhine {
         float m_axleGain = 1.0f;
         bool m_axleEnabled = false;
         int m_gearCount = 0;
+        float m_firingsPerTurn = 3.0f;
 
         // 1-pole smoothing coefficients
         float m_alpha14ms = 0.0f;

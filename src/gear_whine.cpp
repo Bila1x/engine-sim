@@ -24,6 +24,8 @@ constexpr float SinFire2 = 0.5646424733950354f; // sin(0.6)
 
 constexpr float Sqrt1p5 = 1.2247448713915890f; // sqrt(1.5) for unit-variance triangular noise
 constexpr float DenormalThreshold = 1e-24f;
+constexpr float FlankLoaded = 0.46f; // tanh(0.5): half of tCross
+constexpr float HardKnock = 0.1f; // Seconds to cross the backlash. Slower is softer
 
 inline int gcdInt(int a, int b) {
     a = (a < 0) ? -a : a;
@@ -470,8 +472,9 @@ void GearWhine::configureVoice(
 void GearWhine::resetVoice(MeshVoice &voice) {
     voice.turnA = 0.0;
     voice.turnB = 0.0;
-    voice.prevSide = 0.0f;
-    voice.hasPrevSide = false;
+    voice.flank = 0.0f;
+    voice.floating = 0.0f;
+    voice.lashEnv = 0.0f;
     voice.rng.seed(voice.runtimeSeed);
     voice.jitterAm.reset();
     voice.jitterPm.reset();
@@ -582,6 +585,8 @@ void GearWhine::initialize(const Parameters &params) {
     m_axleGain = (std::isfinite(params.axleGain) && params.axleGain > 0.0f)
         ? params.axleGain
         : 0.0f;
+
+    m_firingsPerTurn = 0.5f * static_cast<float>(std::max(0, params.cylinderCount));
 
     m_alpha14ms = alphaFromTau(0.014f, m_sampleRate);
     m_alpha20ms = alphaFromTau(0.020f, m_sampleRate);
@@ -786,16 +791,23 @@ float GearWhine::synthesizeVoice(
         }
     }
 
-    // Signed torque side for drive/coast transition & backlash take-up
+    // Signed torque side for drive/coast transition
     const float side = std::tanh(torqueNm / voice.tCross);
-    float dSide = 0.0f;
-    if (voice.hasPrevSide) {
-        dSide = std::abs(side - voice.prevSide) * m_sampleRate;
+
+    // The teeth cross their backlash once per reversal, and only when the other flank really
+    // takes a load. Following the torque itself turns its ripple at low revs into constant noise.
+    // Drifting across slowly, as at idle in gear, they hardly knock.
+    if (std::abs(side) > FlankLoaded) {
+        const float flank = (side > 0.0f) ? 1.0f : -1.0f;
+        if (voice.flank == -flank) voice.lashEnv = HardKnock / std::max(HardKnock, voice.floating);
+        voice.flank = flank;
+        voice.floating = 0.0f;
     }
     else {
-        voice.hasPrevSide = true;
+        voice.floating += static_cast<float>(m_invSampleRate);
     }
-    voice.prevSide = side;
+    const float lashEnv = voice.lashEnv;
+    voice.lashEnv = (lashEnv > 1e-4f) ? (lashEnv - m_alpha20ms * lashEnv) : 0.0f;
 
     const float stopGate = clampFloat((fGmf - 1.5f) * (1.0f / 16.0f), 0.0f, 1.0f);
     if (stopGate <= 0.0f || activeGate <= 0.0f) {
@@ -909,8 +921,8 @@ float GearWhine::synthesizeVoice(
     const float friction = voice.frictionRatio * voice.weight * activeGate * stopGate * speedEnv
         * (0.04f + 0.96f * uFric) * meshRough * slideNoise;
 
-    // Subtle band-limited backlash take-up nudge on torque zero-crossing
-    const float lashRaw = std::min(dSide, 20.0f) * (1.0f / 20.0f) * activeGate * stopGate;
+    // Subtle band-limited knock as the teeth cross their backlash
+    const float lashRaw = lashEnv * activeGate * stopGate;
     const float lashIn = (lashRaw > 0.0f) ? (lashRaw * voice.rng.nextTriangularUnitVar()) : 0.0f;
     const float lash = 0.030f * voice.weight * voice.lashBp.process(lashIn);
 
@@ -961,10 +973,12 @@ float GearWhine::sample(const SampleInput &in) {
     m_fIn += m_alpha24ms * (fInTarget - m_fIn);
     if (m_fIn < 1e-7f && fInTarget == 0.0f) m_fIn = 0.0f;
 
-    // Zero-throttle upshift clutch-reengagement shock damping
-    const float slipRatio = std::abs(fEng - m_fIn) / std::max(fEng, 5.0f);
+    // Damps the shock of an upshift: the clutch bites on a closed throttle while the engine still
+    // turns faster than the next gear wants. Engine braking isn't that, and stays as it is.
+    const float slip = (fEng - m_fIn) / std::max(fEng, 5.0f);
+    const float slipRatio = std::abs(slip);
     const float shiftReengageTarget =
-        (throttle < 0.03f && fDs > 5.0f && slipRatio > 0.04f) ? 1.0f : 0.0f;
+        (throttle < 0.03f && fDs > 5.0f && slip > 0.04f && rawTorque > 0.0f) ? 1.0f : 0.0f;
     m_shiftReengage += m_alpha25ms * (shiftReengageTarget - m_shiftReengage);
     if (m_shiftReengage < 1e-7f && shiftReengageTarget == 0.0f) m_shiftReengage = 0.0f;
     const float shiftDamp = 1.0f - 0.65f * m_shiftReengage;
@@ -984,9 +998,9 @@ float GearWhine::sample(const SampleInput &in) {
     m_clutchLocked += m_alpha30ms * (clutchLockedTarget - m_clutchLocked);
     if (m_clutchLocked < 1e-7f && clutchLockedTarget == 0.0f) m_clutchLocked = 0.0f;
 
-    // 3rd-order engine firing phase (integrated from engineHz)
+    // Engine firing phase (integrated from engineHz)
     if (fEng > 0.0f) {
-        m_phiFire += 3.0 * TwoPi * static_cast<double>(fEng) * m_invSampleRate;
+        m_phiFire += m_firingsPerTurn * TwoPi * static_cast<double>(fEng) * m_invSampleRate;
         if (m_phiFire >= TwoPi) {
             m_phiFire -= TwoPi * std::floor(m_phiFire / TwoPi);
         }
@@ -1019,8 +1033,9 @@ float GearWhine::sample(const SampleInput &in) {
                 gbExc += synthesizeVoice(
                     sg.voice, fDs, m_tauIn, wg, speedTorsGate, sinFire, fireWave);
             }
-            else if (sg.voice.hasPrevSide) {
-                sg.voice.hasPrevSide = false;
+            else if (sg.voice.flank != 0.0f) {
+                sg.voice.flank = 0.0f;
+                sg.voice.lashEnv = 0.0f;
                 sg.voice.lashBp.reset();
             }
         }
