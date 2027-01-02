@@ -235,7 +235,8 @@ def record(options):
     def render(job):
         listener, scenario = job
         base = folders[listener] / scenario.stem
-        extra = ['--compress', options.compress] + (['--idle', options.idle] if options.idle else [])
+        extra = ['--compress', options.compress, '--gear-whine', options.gear_whine] + (
+            ['--idle', options.idle] if options.idle else [])
         extra += ['--cabin'] * (listener == 'cabin')
         return simulate(engine, '--scenario', scenario, '--wav', f'{base}.wav', '--csv', f'{base}.csv', *extra)
 
@@ -621,6 +622,8 @@ def main():
                          help="where to listen from: outside (default), the driver's seat, or both at once, "
                               'with the cabin in a second folder ending in _cabin')
     command.add_argument('--compress', type=float, default=2, help='level compression; 1 = none (default 2)')
+    command.add_argument('--gear-whine', type=float, default=1.0,
+                         help='gear-whine volume multiplier; 0 = off (default 1.0)')
     command.add_argument('--idle', type=float, help='idle controller speed (default 12%% of redline)')
 
     command = add('check', check, 'measure existing recordings and flag silence, clicks and skipped gears; '

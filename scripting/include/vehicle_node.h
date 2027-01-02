@@ -25,6 +25,9 @@ namespace es_script {
             addInput("diff_ratio", &m_parameters.diffRatio);
             addInput("tire_radius", &m_parameters.tireRadius);
             addInput("rolling_resistance", &m_parameters.rollingResistance);
+            addInput("diff_pinion_teeth", &m_parameters.diffPinionTeeth);
+            addInput("diff_ring_teeth", &m_parameters.diffRingTeeth);
+            addInput("axle_whine_gain", &m_parameters.axleWhineGain);
 
             ObjectReferenceNode<VehicleNode>::registerInputs();
         }

@@ -79,6 +79,55 @@ For a sound the simulator doesn't make yet, such as intake, gears or a superchar
 A mock-up takes minutes. The intake went straight to C++, took over half an hour, and turned out
 not to be the sound the user meant.
 
+## Gear whine (automotive NVH literature)
+
+General passenger-car figures used to bound gear-whine models where car-specific measurements
+aren't published (sources: J.D. Smith, D.R. Houser, M. Åkerblom KTH TRITA-MMK 2001:11 / 2002:8,
+J. Tůma *Int. J. Acoust. Vib.* 2009, T.C. Lim et al. on hypoid axles, S. Becker & S. Yu SAE
+1999-01-1720, DIN 45681 / ECMA-74, and SAE dash/floorpan STL studies):
+
+- **Dominant band and muffling:** Audible cabin gear whine sits mainly in 500–3,000 Hz
+  (structure-borne through mounts/floorpan below ~500–1,000 Hz, airborne above). Trimmed
+  floorpans and firewalls attenuate ~6–10 dB/octave above 1 kHz (roughly 18–32 dB at 500 Hz,
+  25–42 dB at 1 kHz, 32–50 dB at 2 kHz, 40–60 dB at 4 kHz), which makes real drivetrain whine
+  sound noticeably muffled compared with near-field housing sound.
+- **Housing damping:** Assembled cast-aluminum manual gearbox cases (with oil, bearings and
+  bolted flanges) typically have modal damping zeta ~ 1–2% (Q ~ 25–50);
+  cast-iron differential housings zeta ~ 1–3.5% (Q ~ 14–50).
+- **Load sensitivity:** There is no universal torque power law—tooth tip/root relief creates a
+  quiet design-load sweet spot around 30–60% torque—but production helical and hypoid sets
+  typically rise **+6 to +15 dB** (commonly ~10 dB) from light cruise to full torque and drop
+  out under true zero-torque float.
+- **Harmonics, coast flank, and sidebands:** Healthy helical 2nd harmonics sit 5–15 dB below the
+  fundamental (3rd: 10–25 dB below). Hypoid axles sit 6–12 dB down on drive and often tighten to
+  3–6 dB down on overrun/coast, with overall drive-vs-coast differences of 3–10 dB. Healthy
+  shaft-order sidebands sit 20–30+ dB below GMF, rising to 10–15 dB below on worn or misaligned
+  gears.
+- **Perceived loudness:** In its critical band, a Tone-to-Noise Ratio of ~3–6 dB is barely
+  audible, ~6–12 dB is a mild noticeable whine, and >12–15 dB is intrusive. Exterior tailpipe-tip
+  recordings have almost no published gear-whine SPL because exhaust masks stock helical gears.
+- **Levels in the model**, per listener, set in `Synthesizer::renderSample`. The whine is 6 dB louder
+  in the cabin than outside. On the 2007 Mustang at a steady speed, whine against exhaust in dB(A), and
+  the Tone-to-Noise Ratio of its strongest tone:
+
+  | gear, rpm | outside | cabin | ratio outside | ratio in the cabin |
+  | --- | --- | --- | --- | --- |
+  | 2nd, 2700 | -35 | -21 | masked | 6 |
+  | 3rd, 2700 | -26 | -10 | 1 | 9 |
+  | 4th, 2700 | -27 | -12 | masked | 7 (axle) |
+  | 5th, 2000 | -25 | -11 | masked | 10 (axle) |
+
+  Measure every gear again after a change to the torque, the tooth weights or the exhaust.
+- **The firings' torque ripple must not drive noise.** The solver passes each one on through the
+  clutch, so at low revs in gear its torque changes sign many times a second. Backlash noise that
+  followed it was a constant hiss, up to 11 dB above the rest of the whine. The simulator now feeds the
+  torque's mean over an engine cycle (`include/cycle_average.h`), and the teeth knock once when the
+  load has really moved to their other side.
+- **Offline torque-from-acceleration caveat:** In `cruise.scn`, `hold 45% 1` uses the dyno on the
+  crankshaft to accelerate the car into steady cruise at low throttle (~2.8 m/s², ~400 Nm input
+  torque on the Mustang V6 while the exhaust is quiet at 20% throttle). Estimating gear torque
+  from vehicle acceleration alone therefore produces a brief 1-second whine surge around 12–13 s.
+
 ## What the fault checks can miss
 
 `./sim record` and `./sim check` look for the faults below. They can't tell whether an

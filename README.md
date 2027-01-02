@@ -46,6 +46,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | B + Scroll | High frequency noise |
 | N + Scroll | Simulation frequency |
 | P | Listen from inside the cabin, or from outside again |
+| O | Options menu (gear whine on/off and volume) |
 | K | Pause or resume the simulation |
 | M | Increase view layer |
 | , | Decrease view layer |

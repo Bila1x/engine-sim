@@ -223,14 +223,26 @@ public node set_vehicle => __engine_sim__set_vehicle {
 private node _add_gear => __engine_sim__add_gear {
     input ratio [float];
     input transmission [transmission];
+    input drive_teeth [int];
+    input driven_teeth [int];
+    input whine_gain [float];
 }
 
 public node add_gear {
     input ratio;
+    input drive_teeth: 0;
+    input driven_teeth: 0;
+    input whine_gain: 1.0;
     input this;
     alias output __out: this;
 
-    _add_gear(ratio, this)
+    _add_gear(
+        ratio: ratio,
+        transmission: this,
+        drive_teeth: drive_teeth,
+        driven_teeth: driven_teeth,
+        whine_gain: whine_gain
+    )
 }
 
 public node set_transmission => __engine_sim__set_transmission {

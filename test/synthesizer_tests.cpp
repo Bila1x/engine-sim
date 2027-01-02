@@ -620,3 +620,115 @@ TEST(SynthesizerTests, TakenInputRendersTheSameWhileMoreIsWritten) {
     EXPECT_EQ(overlapped, expected);
     EXPECT_EQ(overlappedLatencies, latencies);
 }
+
+TEST(SynthesizerTests, GearWhineOffLeavesAudioBitIdentical) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+
+    const auto render = [](bool initGearWhine, bool enableGearWhine) {
+        Synthesizer::Parameters params;
+        params.inputChannelCount = 1;
+        params.audioSampleRate = params.inputSampleRate = Rate;
+        params.inputBufferSize = 4 * Block;
+        params.audioBufferSize = 4 * Block;
+        params.initialAudioParameters.gearWhineEnabled = enableGearWhine;
+        params.initialAudioParameters.gearWhineVolume = 1.0f;
+
+        Synthesizer synth;
+        synth.initialize(params);
+        const int16_t response[] = { INT16_MAX, 8000, -4000 };
+        synth.initializeImpulseResponse(response, 3, 0.01f, 0);
+        if (initGearWhine) {
+            GearWhine::Parameters gw;
+            gw.diffRatio = 3.31;
+            gw.gearCount = 2;
+            gw.gears[0].ratio = 3.75;
+            gw.gears[1].ratio = 2.19;
+            synth.initializeGearWhine(gw, 0.43f);
+        }
+
+        GearWhine::SampleInput dt;
+        dt.driveshaftHz = 32.0f;
+        dt.engineHz = 45.0f;
+        dt.clutchTorqueNm = 180.0f;
+        dt.clutch = 1.0f;
+        dt.throttle = 0.5f;
+        dt.gear = 1;
+
+        std::vector<float> out;
+        for (int b = 0; b < 6; ++b) {
+            for (int j = 0; j < Block; ++j) {
+                const double t = double(b * Block + j) / Rate;
+                const double sample = 5000.0 * std::sin(1100.0 * t);
+                synth.writeInput(&sample, &dt);
+            }
+            synth.endInputBlock();
+            const int n = synth.availableInputSamples();
+            const size_t off = out.size();
+            out.resize(off + n);
+            synth.renderAudioFloat(out.data() + off, n);
+        }
+
+        synth.destroy();
+        return out;
+    };
+
+    const std::vector<float> baseline = render(false, false);
+    const std::vector<float> whineOff = render(true, false);
+    const std::vector<float> whineOn = render(true, true);
+
+    ASSERT_FALSE(baseline.empty());
+    EXPECT_EQ(whineOff, baseline);
+    EXPECT_NE(whineOn, baseline);
+}
+
+TEST(SynthesizerTests, GearWhineIsLouderInTheCabin) {
+    constexpr int Rate = 44100;
+    constexpr int Block = 441;
+
+    // Of the whine alone, as nothing comes out of the exhaust
+    const auto level = [](float cabin, float volume) {
+        Synthesizer::Parameters params;
+        params.audioSampleRate = params.inputSampleRate = Rate;
+        params.inputBufferSize = params.audioBufferSize = 4 * Block;
+        params.initialAudioParameters.cabin = cabin;
+        params.initialAudioParameters.gearWhineVolume = volume;
+
+        Synthesizer synth;
+        synth.initialize(params);
+        const int16_t response[] = { INT16_MAX };
+        synth.initializeImpulseResponse(response, 1, 0.01f, 0);
+        GearWhine::Parameters gw;
+        gw.gearCount = 1;
+        gw.gears[0].ratio = 1.41;
+        synth.initializeGearWhine(gw, 1.0f);
+
+        GearWhine::SampleInput in;
+        in.driveshaftHz = 32.0f;
+        in.engineHz = 45.0f;
+        in.clutchTorqueNm = 25.0f;
+        in.clutch = 1.0f;
+        in.gear = 0;
+
+        double power = 0;
+        std::vector<float> out(2 * Block);
+        for (int b = 0; b < 100; ++b) {
+            const double silence = 0;
+            for (int j = 0; j < Block; ++j) synth.writeInput(&silence, &in);
+            synth.endInputBlock();
+            const int n = synth.renderAudioFloat(out.data(), 2 * Block);
+            if (b < 50) continue;
+            for (int j = 0; j < n; ++j) power += double(out[j]) * out[j] / (50 * Block);
+        }
+
+        synth.destroy();
+        return 10 * std::log10(power);
+    };
+
+    const double outside = level(0, 1), cabin = level(1, 1);
+    EXPECT_NEAR(cabin - outside, 6, 0.5);
+    EXPECT_NEAR(level(1, 2) - cabin, 6, 0.5);
+    // What the levels in docs/simulator-notes.md were measured with. Measure them again on a
+    // change: the exhaust's loudness has to follow.
+    EXPECT_NEAR(cabin, 80.6, 1.5);
+}

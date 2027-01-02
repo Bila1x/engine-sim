@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "transmission.h"
 #include "combustion_chamber.h"
+#include "cycle_average.h"
 #include "vehicle.h"
 #include "synthesizer.h"
 #include "dynamometer.h"
@@ -66,6 +67,9 @@ class PistonEngineSimulator : public Simulator {
         Vehicle *m_vehicle;
 
         double *m_exhaustFlowStagingBuffer;
+
+        CycleAverage m_clutchTorque;
+        CycleAverage m_dynoTorque;
 
         int m_fluidSimulationSteps;
 };

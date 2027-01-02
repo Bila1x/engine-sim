@@ -26,6 +26,8 @@
 #include "captured_keys.h"
 #include "car_list.h"
 #include "car_list_view.h"
+#include "options_menu.h"
+#include "options_menu_view.h"
 #include "controller_mapping.h"
 #include "game_controller.h"
 #include "application_settings.h"
@@ -111,7 +113,9 @@ class EngineSimApplication {
         // An empty path stands for main.mr
         bool loadScript(const std::string &carScript);
         bool reloadScript(const std::string &carScript);
-        void processCarListInput();
+        bool isOverlayOpen() const { return m_carList.isOpen() || m_optionsMenu.isOpen(); }
+        void processOverlayInput();
+        void syncOptionsToControls();
         void processViewInput(float dt);
         void processEngineInput();
         void renderScene();
@@ -158,6 +162,7 @@ class EngineSimApplication {
         std::string m_assetPath;
 
         CarList m_carList;
+        OptionsMenu m_optionsMenu;
         std::string m_carScript; // Last picked in the list, or empty
         ControllerMapping m_controllerMapping;
         bool m_controllerMappingWarned = false;
@@ -193,6 +198,7 @@ class EngineSimApplication {
         MixerCluster *m_mixerCluster;
         InfoCluster *m_infoCluster;
         CarListView *m_carListView;
+        OptionsMenuView *m_optionsMenuView;
         SimulationObject::ViewParameters m_viewParameters;
 
         bool m_paused;

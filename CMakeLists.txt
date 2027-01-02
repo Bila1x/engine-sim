@@ -77,6 +77,7 @@ add_library(engine-sim STATIC
     src/function.cpp
     src/gas_system.cpp
     src/gaussian_filter.cpp
+    src/gear_whine.cpp
     src/governor.cpp
     src/ignition_module.cpp
     src/impulse_response.cpp
@@ -84,6 +85,7 @@ add_library(engine-sim STATIC
     src/jitter_filter.cpp
     src/leveling_filter.cpp
     src/low_pass_filter.cpp
+    src/options_menu.cpp
     src/part.cpp
     src/piston.cpp
     src/piston_engine_simulator.cpp
@@ -117,6 +119,7 @@ add_library(engine-sim STATIC
     include/controller_input.h
     include/controller_mapping.h
     include/convolution_filter.h
+    include/cycle_average.h
     include/cylinder_bank.h
     include/cylinder_head.h
     include/delay_filter.h
@@ -131,6 +134,7 @@ add_library(engine-sim STATIC
     include/function.h
     include/gas_system.h
     include/gaussian_filter.h
+    include/gear_whine.h
     include/governor.h
     include/ignition_module.h
     include/impulse_response.h
@@ -138,6 +142,7 @@ add_library(engine-sim STATIC
     include/jitter_filter.h
     include/leveling_filter.h
     include/low_pass_filter.h
+    include/options_menu.h
     include/part.h
     include/piston.h
     include/piston_engine_simulator.h
@@ -260,6 +265,7 @@ add_executable(engine-sim-app WIN32
     src/mixer_cluster.cpp
     src/info_cluster.cpp
     src/car_list_view.cpp
+    src/options_menu_view.cpp
 
     # Include files
     include/delta.h
@@ -297,6 +303,7 @@ add_executable(engine-sim-app WIN32
     include/mixer_cluster.h
     include/info_cluster.h
     include/car_list_view.h
+    include/options_menu_view.h
 )
 
 if (DTV)
@@ -367,7 +374,9 @@ add_executable(engine-sim-test
     test/combustion_chamber_tests.cpp
     test/controller_mapping_tests.cpp
     test/gas_system_tests.cpp
+    test/gear_whine_tests.cpp
     test/function_test.cpp
+    test/options_menu_tests.cpp
     test/synthesizer_tests.cpp
     test/ui_text_layout_tests.cpp
 )
@@ -375,6 +384,7 @@ add_executable(engine-sim-test
 if (PIRANHA_ENABLED)
     target_sources(engine-sim-test PRIVATE
         test/compiler_tests.cpp
+        test/drivetrain_feed_tests.cpp
         test/simulation_snapshot_tests.cpp
         test/simulation_thread_tests.cpp)
     target_link_libraries(engine-sim-test engine-sim-script-interpreter)
