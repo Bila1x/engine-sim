@@ -30,7 +30,7 @@ Synthesizer::Synthesizer() {
     m_drivetrainTransferBuffer = nullptr;
     m_gearWhineMix = 0.0f;
     m_gearWhinePipeScale = 0.4286f;
-    m_gearWhineScale = 225426.0f;
+    m_gearWhineScale = 0.0f;
 
     m_run = true;
     m_thread = nullptr;
@@ -428,12 +428,9 @@ void Synthesizer::applyFilterParameters(const AudioParameters &params) {
         avgIrNorm /= static_cast<float>(m_inputChannelCount);
     }
     if (avgIrNorm > 1e-6f) {
-        // Calibrated so volume=1.0 puts the 2007 Mustang V6 gear whine near -14 dB(A) below
-        // outside exhaust at steady 3rd-gear 2700 rpm cruise, while scaling across engines
-        // that use different exhaust lengths, IR volumes, or hf_gain.
-        constexpr float ReferenceWhineFactor = 1.04e9f;
+        // Follows the loudness of engines with other exhaust lengths, IR volumes or hf_gain
         const float hf = std::max(params.dF_F_mix, 0.002f);
-        m_gearWhineScale = ReferenceWhineFactor * m_gearWhinePipeScale * avgIrNorm * hf;
+        m_gearWhineScale = m_gearWhinePipeScale * avgIrNorm * hf;
     }
 }
 
@@ -487,7 +484,12 @@ float Synthesizer::renderSample(int inputSample, const AudioParameters &params) 
     const float whineStep = 25.0f / m_audioSampleRate; // 40 ms click-free crossfade
     m_gearWhineMix += std::clamp(targetWhine - m_gearWhineMix, -whineStep, whineStep);
     if (m_gearWhineMix > 0.0f && m_gearWhine.isInitialized()) {
-        signal += m_gearWhineMix * m_gearWhineScale
+        // Measured on the 2007 Mustang V6 at a steady speed (docs/simulator-notes.md): mild in the
+        // cabin, nearly masked by the exhaust outside
+        constexpr float OutsideWhine = 2.3e8f;
+        constexpr float CabinWhine = 4.6e8f;
+        const float level = OutsideWhine + m_cabinMix * (CabinWhine - OutsideWhine);
+        signal += m_gearWhineMix * level * m_gearWhineScale
             * m_gearWhine.sample(m_drivetrainTransferBuffer[inputSample]);
     }
 
